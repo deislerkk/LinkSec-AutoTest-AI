@@ -19,6 +19,23 @@
 
 ## 迭代记录
 
+### v4.1.0-UI1（2026-11-30）· 纯 UI 迭代 🎨（HeroUI v3 规范完整落地）
+
+- 变更范围：前端（React 化）+ demo（引入前端构建链，部署方式随之调整，故与 v4.1.0 合并交付）
+- 内容：按「HeroUI 开发最佳实践（强制规则）」执行——先读包内 `llms.txt`（@heroui/react 3.2.8）再写代码；React 19 + Tailwind v4 + HeroUI v3 全新前端（frontend-react/，24 页面全部迁移）；组件一律 barrel 导入 + 点号子组件（Card.Header/Modal.Dialog/Switch.Content…）；语义 token 色彩体系（源码零裸色值，平台注册 brand/matrix/risk-*/terminal-bg）；Tailwind 刻度间距；ConfirmDestructive 统一破坏性确认；FormField 表单原语 + 可见 label + aria 校验；icons.jsx 图标统一入口；按钮「动词+对象」+ isPending；离线 demo 内置演示数据回退（双击即开）
+- 合规自检：裸色值/任意值/原生控件/isLoading 扫描全部为零
+
+### v4.1.0（2026-11-30）· 完整迭代 🚀（前端 React 化 + HeroUI v3）
+
+- 变更范围：前端架构 + 部署 + 文档；后端与 API 契约零改动
+- 内容：
+  1. **前端全面 React 化**：frontend-react/（Vite + React 19 + Tailwind CSS v4 + @heroui/react 3.2.8 + @tabler/icons-react）；原单文件 HTML 的 24 个页面全部迁移为 HeroUI 组件实现；莱茵风开机/登录层（canvas 粒子）保留
+  2. **构建链**：`npm run build` → dist/（Nginx 托管）；`LINKSEC_SINGLEFILE=1 npm run build` → dist-demo/index.html（单文件离线 demo，内置演示数据回退）；vite dev/preview 代理 /api 到 Go 后端 15001
+  3. **部署调整**：前端由「复制单文件」改为「npm install && npm run build → Nginx root 指向 dist」；package.py 排除规则同步（排除 node_modules、保留 dist）
+  4. **AGENTS.md 纪律文件**：写入 HeroUI 规范第 0 条（先读 llms.txt）与合规要点
+- 实测：npm build 通过（dist 622KB JS / 468KB CSS）；vite preview + Go 后端代理链路（页面/健康/登录 200）；单文件 demo 全内联可离线打开；合规扫描（裸色值/任意值/原生控件/isLoading）为零
+- 交付物：`LinkSec_AutoTest_AI_v4.1.0.zip`、`LinkSec_AutoTest_AI_v4.1.0-UI1_功能演示demo.html`（React 单文件离线版）、部署手册（附录 Q：React 前端）
+
 ### v4.0.0（2026-11-30）· 完整迭代 🚀（Go 化 + Postgres 合并里程碑）
 
 - 变更范围：后端（全新 Go 实现）+ 部署 + 文档；**前端零改动**（API 契约对齐）

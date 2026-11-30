@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.0.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.1.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -167,6 +167,7 @@ const toc = [
   ["附录 N", "v3.13 小改版（收敛/自动修复/编排/demo PDF）"],
   ["附录 O", "v3.14 源码审计与 HeroUI 升级"],
   ["附录 P", "v4.0 Go 后端（Go 化 + Postgres 里程碑）"],
+  ["附录 Q", "v4.1 React 前端（HeroUI v3 规范落地）"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -195,7 +196,7 @@ children.push(table(
   [2800, 3200, 3000]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v4.0.0（后端·Go，界面 v3.14.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.1.0（后端·Go，界面 v3.14.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -252,12 +253,15 @@ children.push(...code([
   "# LLM 供应商（LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL/LLM_THINKING）",
   "sudo systemctl restart linksec-go",
 ]));
-children.push(h3("2.2.5　部署前端（Nginx 反代）"));
+children.push(h3("2.2.5　构建并部署前端（React + HeroUI v3，v4.1.0 起）"));
 children.push(...code([
+  "cd linksec/frontend-react",
+  "npm install",
+  "npm run build                       # 产物 → dist/",
   "sudo mkdir -p /var/www/linksec",
-  "sudo cp frontend/public/index.html /var/www/linksec/",
+  "sudo cp -r dist/* /var/www/linksec/",
   "sudo cp docker/nginx-local.conf /etc/nginx/conf.d/linksec.conf",
-  "# 将 proxy_pass 指向 127.0.0.1:15001（Go 后端）",
+  "# nginx location / 指向 /var/www/linksec（try_files $uri /index.html）；/api/ 反代 127.0.0.1:15001",
   "sudo nginx -s reload",
 ]));
 children.push(h3("2.2.6　访问平台"));
@@ -564,6 +568,8 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v4.1.0-UI1", "纯 UI", "HeroUI v3 规范完整落地：React 19+Tailwind v4+@heroui/react 3.2.8 全页面迁移，语义 token/刻度间距/ConfirmDestructive/FormField/icons 入口/动词+对象/isPending"],
+    ["2026-11-30", "v4.1.0", "前端+部署+文档", "前端 React 化（frontend-react/，Vite 构建链）；npm build→dist 托管；单文件离线 demo（内置演示数据回退）；AGENTS.md 纪律文件"],
     ["2026-11-30", "v4.0.0", "后端+部署+文档", "Go 化 + Postgres 合并里程碑：goserver/ 114 路由契约对齐（前端零改动）、SQLite/Postgres 双后端、单二进制部署、四格式报告导出"],
     ["2026-11-30", "v3.14.0-UI1", "纯 UI", "HeroUI 流行设计语言升级（#006FEE 主色/Inter 字体/12px 圆角/柔和阴影/焦点环），附 Claude Desktop 接 HeroUI MCP 指南"],
     ["2026-11-30", "v3.14.0", "后端+前端+demo", "自然语言源码审计（移植 ocr-agent 编排模式：NL→计划→异步审计→可视化；ocr CLI 真实引擎 + 演示引擎降级）"],
@@ -1121,6 +1127,40 @@ children.push(...code([
   "    ├── report/           报告导出 md/html/docx/pdf",
   "    └── httpapi/          114 路由与状态装配",
 ]));
+
+children.push(pageBreak());
+
+// ===== 附录 Q：v4.1 React 前端 =====
+children.push(h1("附录 Q　v4.1 React 前端（HeroUI v3 规范落地）"));
+children.push(p("v4.1.0 起前端由单文件 HTML 迁移为 React + Tailwind CSS v4 + HeroUI v3（@heroui/react 3.2.8），API 契约与后端零改动。"));
+children.push(h2("Q.1　工程与构建"));
+children.push(...code([
+  "cd frontend-react",
+  "npm install",
+  "npm run dev                          # 开发：http://localhost:5180，/api 代理 127.0.0.1:15001",
+  "npm run build                        # 部署产物 → dist/（Nginx 托管）",
+  "LINKSEC_SINGLEFILE=1 npm run build   # 离线 demo → dist-demo/index.html（单文件双击即开）",
+]));
+children.push(bullet("Nginx：location / 指向 dist（try_files $uri /index.html）；location /api/ 反代 127.0.0.1:15001。"));
+children.push(bullet("离线 demo：内置演示数据回退（API 网络失败自动使用 mock 数据），无需后端即可全流程演示。"));
+children.push(h2("Q.2　HeroUI 规范合规"));
+children.push(bullet("文档纪律：AGENTS.md 写入「先读 node_modules/@heroui/react/docs/llms.txt」强制规则。"));
+children.push(bullet("组件：全部 barrel 导入 + 点号子组件（Card.Header / Modal.Dialog / Switch.Content）；无原生控件。"));
+children.push(bullet("色彩：仅语义 token（accent/surface/overlay/border/danger + 平台注册 brand/matrix/risk-*/terminal-bg）；源码零裸色值。"));
+children.push(bullet("间距：仅 Tailwind 刻度；破坏性操作统一 ConfirmDestructive；表单统一 FormField + 可见 label + aria 校验。"));
+children.push(bullet("图标：仅从 src/components/icons.jsx 入口导入；按钮文案「动词 + 对象」；加载态 isPending。"));
+children.push(h2("Q.3　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["npm build（dist：JS 632KB / CSS 468KB，gzip 236KB）", "通过"],
+    ["vite preview + Go 后端代理链路（页面/健康/登录）", "通过（HTTP 200）"],
+    ["单文件离线 demo（全内联，含演示数据回退）", "通过（1.1MB，双击可开）"],
+    ["合规扫描（裸色值/任意值/原生控件/isLoading）", "0 处违规"],
+    ["24 页面迁移（作战中心/工具/源码审计/智能体/知识/分析报告/系统/渗透工具）", "全部完成"],
+  ],
+  [4400, 4600]
+));
 
 children.push(new Paragraph({ spacing: { before: 400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "— 全文完 —", color: "808080", size: 20, font: FONT })] }));
 
