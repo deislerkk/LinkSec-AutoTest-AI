@@ -14,7 +14,7 @@ VERSION = sys.argv[1] if len(sys.argv) > 1 else 'dev'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, f'LinkSec_AutoTest_AI_{VERSION}.zip')
 
-EXCLUDE_DIRS = {'.git', '__pycache__', 'data', '.venv', 'venv', 'node_modules', 'test_dist'}
+EXCLUDE_DIRS = {'.git', '__pycache__', 'data', '.venv', 'venv', 'dist'}
 EXCLUDE_FILES = {'.env', '.env.test'}
 
 
@@ -24,7 +24,7 @@ def should_skip(path, is_dir):
     name = os.path.basename(path)
     if name in EXCLUDE_FILES or name.endswith(('.db', '.sqlite3', '.pyc', '.log')):
         return True
-    # v4.1.0：排除历史交付包（避免 zip 套 zip 无限膨胀）
+    # v4.2.0：排除历史交付包（避免 zip 套 zip 无限膨胀）
     if name.startswith('LinkSec_AutoTest_AI_') and name.endswith('.zip'):
         return True
     return False
