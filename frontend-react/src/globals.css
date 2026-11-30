@@ -1,0 +1,52 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+
+/* ── LinkSec 语义主题（深色安全风；此处为唯一允许定义色彩的位置）── */
+@theme {
+  /* 品牌色：HeroUI 语义 token 之上追加平台专用语义色 */
+  --color-brand: oklch(0.55 0.18 240);
+  --color-brand-soft: oklch(0.28 0.08 240);
+  --color-brand-foreground: oklch(0.97 0.01 240);
+  /* 莱茵生命风矩阵绿（开机层专用语义色） */
+  --color-matrix: oklch(0.68 0.15 155);
+  --color-matrix-soft: oklch(0.3 0.06 155);
+  /* 风险严重度语义色（漏洞/威胁等级） */
+  --color-risk-critical: oklch(0.62 0.22 20);
+  --color-risk-high: oklch(0.7 0.19 55);
+  --color-risk-medium: oklch(0.75 0.15 95);
+  --color-risk-low: oklch(0.62 0.1 160);
+  /* 终端/日志表面 */
+  --color-terminal-bg: oklch(0.15 0.02 240);
+}
+
+/* 平台基础背景与排版 */
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg, oklch(0.14 0.02 240));
+  color: var(--color-foreground, oklch(0.95 0.01 240));
+  font-family:
+    "Inter",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
+}
+
+#root {
+  height: 100%;
+}
+
+/* 滚动条收敛（仅全局观感，不含颜色魔法值以外的语义） */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border, oklch(0.35 0.02 240));
+  border-radius: 999px;
+}

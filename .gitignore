@@ -21,3 +21,7 @@ backend/data/
 *.log
 .DS_Store
 Thumbs.db
+
+# 前端依赖（本地 npm install 生成）
+node_modules/
+frontend-react/node_modules/
