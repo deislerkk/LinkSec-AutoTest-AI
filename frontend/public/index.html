@@ -288,7 +288,7 @@ body{font-size:15px;line-height:1.62}
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.8.0-beta.1</div>
+    <div class="logo-badge">v3.9.0</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -1848,14 +1848,27 @@ function pgSettings() {
         </div>
       </div>
       <div class="panel">
-        <div class="panel-header"><div class="panel-title"><i class="ti ti-robot" style="font-size:13px;color:var(--accent4)"></i>AI 引擎配置</div></div>
+        <div class="panel-header"><div class="panel-title"><i class="ti ti-robot" style="font-size:13px;color:var(--accent4)"></i>AI 引擎配置（v3.9 多供应商）</div></div>
         <div style="padding:16px">
-          <div class="form-group"><label class="form-label">AI 模型</label><input type="text" class="form-input" id="setAiModel" value="claude-sonnet-4" style="color:var(--accent)"></div>
+          <div class="form-group"><label class="form-label">LLM 供应商</label><select class="form-select" style="width:100%" id="setLlmProvider" onchange="llmProviderChange()">
+            <option value="">未配置（使用环境变量/模拟）</option>
+            <option value="glm">智谱 GLM</option>
+            <option value="zai">Z.ai GLM</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="kimi">Kimi（月之暗面）</option>
+            <option value="qwen">通义千问</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic Claude</option>
+            <option value="openai_compatible">OpenAI 兼容（自定义）</option>
+            <option value="mock">模拟模式</option>
+          </select></div>
+          <div class="form-group"><label class="form-label">模型</label><input type="text" class="form-input" id="setLlmModel" placeholder="如 glm-4.6 / deepseek-chat / kimi-k2" style="color:var(--accent)"></div>
+          <div class="form-group"><label class="form-label">API Key</label><input type="password" class="form-input" id="setLlmKey" placeholder="留空使用模拟模式；已保存的 Key 不回显"></div>
+          <div class="form-group" id="llmBaseWrap" style="display:none"><label class="form-label">Base URL</label><input type="text" class="form-input" id="setLlmBase" placeholder="供应商预设自动填充，可覆盖"></div>
           <div class="form-group"><label class="form-label">默认编排模式</label><select class="form-select" style="width:100%" id="setAiMode">
             <option value="single">单智能体</option><option value="deep">深度模式</option>
             <option value="plan-execute">计划-执行</option><option value="supervisor">监督模式</option></select></div>
-          <div class="form-group"><label class="form-label">Anthropic API Key</label><input type="password" class="form-input" placeholder="sk-ant-…（留空使用模拟模式）"></div>
-          <div style="font-size:10px;color:var(--text3);margin-bottom:12px;line-height:1.6">在 <code style="color:var(--accent)">backend/.env</code> 中设置 <code style="color:var(--accent)">ANTHROPIC_API_KEY</code> 以启用真实 AI 分析。</div>
+          <div style="font-size:10px;color:var(--text3);margin-bottom:12px;line-height:1.6">支持 GLM / DeepSeek / Kimi / 千问 / OpenAI / Claude；保存后即时生效，无需重启。也可通过环境变量 <code style="color:var(--accent)">LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL</code> 配置。</div>
           <button class="btn btn-primary" onclick="saveSettings()">保存配置</button>
         </div>
       </div>
@@ -1888,7 +1901,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.8.0-beta.1（测试）'],['后端','Flask + Python'],['AI 模型','claude-sonnet-4'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.9.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -1910,8 +1923,12 @@ async function loadGovSettings() {
   if (document.getElementById('setConcurrent')) document.getElementById('setConcurrent').value = s.max_concurrent_scans ?? 3;
   if (document.getElementById('setTimeout')) document.getElementById('setTimeout').value = s.timeout_seconds ?? 600;
   if (document.getElementById('setProfile')) document.getElementById('setProfile').value = s.default_profile || 'full_pentest';
-  if (document.getElementById('setAiModel')) document.getElementById('setAiModel').value = s.ai_model || 'claude-sonnet-4';
   if (document.getElementById('setAiMode')) document.getElementById('setAiMode').value = s.ai_mode || 'single';
+  // v3.9：LLM 供应商配置回填
+  if (document.getElementById('setLlmProvider')) document.getElementById('setLlmProvider').value = s.llm_provider || '';
+  if (document.getElementById('setLlmModel')) document.getElementById('setLlmModel').value = s.llm_model || '';
+  if (document.getElementById('setLlmBase')) document.getElementById('setLlmBase').value = s.llm_base_url || '';
+  llmProviderChange();
   const on = v => v ? '已开启 ✓' : '已关闭';
   const ba = document.getElementById('btnAuth'); if (ba) ba.textContent = on(s.auth_enabled);
   const bp = document.getElementById('btnApproval'); if (bp) bp.textContent = on(s.approval_mode);
@@ -1919,6 +1936,18 @@ async function loadGovSettings() {
   const si = document.getElementById('storageInfo');
   const st = await api('/storage/info');
   if (si && st) si.innerHTML = `DB：<code style="color:var(--accent);font-size:9px">${st.db_path}</code>`;
+}
+
+const LLM_BASE_PRESET = {glm:'https://open.bigmodel.cn/api/paas/v4',zai:'https://api.z.ai/api/paas/v4',
+  deepseek:'https://api.deepseek.com/v1',kimi:'https://api.moonshot.cn/v1',
+  qwen:'https://dashscope.aliyuncs.com/compatible-mode/v1',openai:'https://api.openai.com/v1'};
+function llmProviderChange() {
+  const p = document.getElementById('setLlmProvider')?.value || '';
+  const wrap = document.getElementById('llmBaseWrap');
+  const base = document.getElementById('setLlmBase');
+  const show = p === 'openai_compatible' || (LLM_BASE_PRESET[p] && p !== 'glm');
+  if (wrap) wrap.style.display = show ? '' : 'none';
+  if (base && LLM_BASE_PRESET[p] && !base.value) base.value = LLM_BASE_PRESET[p];
 }
 
 async function toggleGov(key) {
@@ -1934,11 +1963,16 @@ async function saveSettings() {
     max_concurrent_scans: parseInt(document.getElementById('setConcurrent')?.value || 3),
     timeout_seconds: parseInt(document.getElementById('setTimeout')?.value || 600),
     default_profile: document.getElementById('setProfile')?.value || 'full_pentest',
-    ai_model: document.getElementById('setAiModel')?.value || 'claude-sonnet-4',
     ai_mode: document.getElementById('setAiMode')?.value || 'single',
+    llm_provider: document.getElementById('setLlmProvider')?.value || '',
+    llm_model: document.getElementById('setLlmModel')?.value || '',
+    llm_base_url: document.getElementById('setLlmBase')?.value || '',
   };
+  // API Key 仅在填写时覆盖（避免空值清除已保存 Key）
+  const key = document.getElementById('setLlmKey')?.value;
+  if (key) body.llm_api_key = key;
   const d = await api('/settings', {method:'PUT', body: JSON.stringify(body)});
-  if (d) toast('设置已保存','ok'); else toast('保存失败','err');
+  if (d) toast('设置已保存，AI 引擎即时生效','ok'); else toast('保存失败','err');
 }
 
 async function loadToolStatus() {

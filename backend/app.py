@@ -23,6 +23,8 @@ CORS(app, origins=_cors_origins)
 
 scan_engine = ScanEngine()
 ai_analyst  = AIAnalyst()
+# v3.9：AI 分析读取 /api/settings 的 llm_* 配置（供应商/模型/Key/BaseURL）
+ai_analyst.bind_settings(lambda: scan_engine.get_settings())
 
 # ─── 内存存储（生产请换 SQLite/PostgreSQL） ───────────────────────────────────
 _projects   = {}
@@ -67,7 +69,7 @@ def _dangerous_cmd(cmd):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @app.route('/api/health')
 def health():
-    return jsonify({'status':'online','version':'3.8.0-beta.1','platform':'LinkSec·AutoTest AI','timestamp':_now()})
+    return jsonify({'status':'online','version':'3.9.0','platform':'LinkSec·AutoTest AI','timestamp':_now()})
 
 @app.route('/api/dashboard')
 def dashboard():

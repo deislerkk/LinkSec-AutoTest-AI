@@ -1,0 +1,960 @@
+const fs = require('fs');
+const {
+  Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType,
+  Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType,
+  LevelFormat, PageBreak, Header, Footer, PageNumber,
+  convertInchesToTwip, VerticalAlign, TabStopType, TabStopPosition
+} = require('docx');
+
+const FONT = "Microsoft YaHei";
+const MONO = "Consolas";
+const ACCENT = "1F4E79";   // 深蓝
+const ACCENT2 = "2E75B6";  // 中蓝
+const LIGHT = "DEEAF6";    // 浅蓝底
+const CODEFILL = "F2F2F2";
+const HEADFILL = "1F4E79";
+
+// ---------- 基础 helpers ----------
+function h1(text) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_1,
+    spacing: { before: 320, after: 160 },
+    children: [new TextRun({ text, bold: true, color: ACCENT, size: 32, font: FONT })],
+  });
+}
+function h2(text) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_2,
+    spacing: { before: 240, after: 120 },
+    children: [new TextRun({ text, bold: true, color: ACCENT2, size: 26, font: FONT })],
+  });
+}
+function h3(text) {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_3,
+    spacing: { before: 160, after: 80 },
+    children: [new TextRun({ text, bold: true, color: "333333", size: 22, font: FONT })],
+  });
+}
+function p(text, opts = {}) {
+  return new Paragraph({
+    spacing: { after: 120, line: 300 },
+    children: [new TextRun({ text, size: 21, font: FONT, ...opts })],
+  });
+}
+function rich(runs, opts = {}) {
+  return new Paragraph({
+    spacing: { after: 120, line: 300 },
+    children: runs.map(r => new TextRun({ size: 21, font: FONT, ...r })),
+  });
+}
+function bullet(text) {
+  return new Paragraph({
+    numbering: { reference: "bullet-list", level: 0 },
+    spacing: { after: 60, line: 280 },
+    children: [new TextRun({ text, size: 21, font: FONT })],
+  });
+}
+function step(n, text) {
+  return new Paragraph({
+    numbering: { reference: "step-list", level: 0 },
+    spacing: { after: 60, line: 280 },
+    children: [new TextRun({ text, size: 21, font: FONT })],
+  });
+}
+function codeLine(text) {
+  return new Paragraph({
+    children: [new TextRun({ text: text || " ", font: MONO, size: 18 })],
+    shading: { type: ShadingType.CLEAR, fill: CODEFILL },
+    spacing: { after: 0, line: 240 },
+    indent: { left: convertInchesToTwip(0.15) },
+  });
+}
+function code(lines) {
+  return lines.map(l => codeLine(l));
+}
+function note(text, label = "提示") {
+  return new Paragraph({
+    shading: { type: ShadingType.CLEAR, fill: LIGHT },
+    spacing: { before: 80, after: 160, line: 280 },
+    border: {
+      left: { style: BorderStyle.SINGLE, size: 24, color: ACCENT2, space: 8 },
+    },
+    children: [
+      new TextRun({ text: `${label}：`, bold: true, color: ACCENT, size: 21, font: FONT }),
+      new TextRun({ text, size: 21, font: FONT }),
+    ],
+  });
+}
+function warn(text) {
+  return note(text, "警告");
+}
+function pageBreak() {
+  return new Paragraph({ children: [new PageBreak()] });
+}
+
+// ---------- 表格 helpers ----------
+function cell(text, width, opts = {}) {
+  return new TableCell({
+    width: { size: width, type: WidthType.DXA },
+    shading: opts.fill ? { type: ShadingType.CLEAR, fill: opts.fill } : undefined,
+    verticalAlign: VerticalAlign.CENTER,
+    margins: { top: 60, bottom: 60, left: 100, right: 100 },
+    children: [new Paragraph({
+      spacing: { after: 0, line: 240 },
+      children: [new TextRun({ text: String(text), size: 19, font: opts.mono ? MONO : FONT, bold: opts.bold || false, color: opts.color })],
+    })],
+  });
+}
+function table(headers, rows, colWidths) {
+  const total = colWidths.reduce((a, b) => a + b, 0);
+  const headerRow = new TableRow({
+    tableHeader: true,
+    children: headers.map((h, i) => cell(h, colWidths[i], { bold: true, fill: HEADFILL, color: "FFFFFF" })),
+  });
+  const bodyRows = rows.map(r => new TableRow({
+    children: r.map((c, i) => cell(c, colWidths[i], { mono: r._mono })),
+  }));
+  return new Table({
+    width: { size: total, type: WidthType.DXA },
+    columnWidths: colWidths,
+    rows: [headerRow, ...bodyRows],
+  });
+}
+function codeRow(label, cmd) {
+  return new TableRow({
+    children: [
+      cell(label, 2200, { bold: true, fill: LIGHT }),
+      cell(cmd, 6800, { mono: true }),
+    ],
+  });
+}
+
+// ---------- 文档构建 ----------
+const children = [];
+
+// ===== 封面 =====
+children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.9.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-03", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
+children.push(pageBreak());
+
+// ===== 目录（手工） =====
+children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { after: 160 }, children: [new TextRun({ text: "目录", bold: true, color: ACCENT, size: 32, font: FONT })] }));
+const toc = [
+  ["第一章", "产品概述"],
+  ["第二章", "安装部署步骤"],
+  ["第三章", "故障排查"],
+  ["第四章", "运维维护"],
+  ["第五章", "性能调优"],
+  ["附录 A", "API 接口清单"],
+  ["附录 B", "扫描配置与工具链说明"],
+  ["附录 C", "v3.3 扩展功能说明"],
+  ["附录 D", "私有部署源搭建（v3.3.1）"],
+  ["附录 E", "v3.4 变更说明（去特征化与 Token 统计）"],
+  ["附录 F", "v3.5 安全整改与 Agent 工具调用"],
+  ["附录 G", "组件管理（v3.6）"],
+  ["附录 H", "v3.7 安全加固（审计整改）"],
+  ["附录 I", "Ubuntu 测试版（v3.8.0-beta.1）"],
+  ["附录 J", "v3.9 多供应商与交付管线"],
+];
+for (const [no, title] of toc) {
+  children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
+}
+children.push(pageBreak());
+
+// ===== 第一章 产品概述 =====
+children.push(h1("第一章　产品概述"));
+children.push(h2("1.1　产品简介"));
+children.push(p("LinkSec·AutoTest AI 是一套自动化渗透测试平台，对接 Kali Linux 工具链（nmap、nuclei、nikto、hydra 等），提供主机发现、端口扫描、服务枚举、漏洞扫描、Web 应用审计、弱口令爆破、AI 攻击链分析与渗透报告生成等完整能力。平台内置中文单页 Web 前端，通过浏览器即可完成扫描任务创建、实时日志查看、漏洞浏览与报告导出。"));
+children.push(p("平台在安全能力之外还提供项目、攻击链、C2 会话、WebShell 管理、知识库、技能包、任务管理、审计日志、机器人通知等辅助模块，面向授权红队与安全评估场景。"));
+children.push(h2("1.2　系统架构"));
+children.push(p("平台采用「前后端分离」架构："));
+children.push(bullet("后端：Flask REST API（Python 3.10+），核心为扫描引擎 scanner.py（真实调用 Kali 工具链）与 AI 分析模块 ai_analyst.py（对接 Anthropic Claude API）。"));
+children.push(bullet("前端：全中文单页应用（public/index.html），由 Nginx 提供静态文件服务，并通过反向代理访问后端 API。"));
+children.push(bullet("部署：支持 Kali Linux 直接部署（前后端均在本机）与 Docker 容器化部署（backend 使用 kalilinux/kali-rolling 镜像，frontend 使用 nginx:alpine 镜像）。"));
+children.push(p("端口约定：前端 80，后端 5000。Docker 模式后端使用 network_mode: host 并授予 NET_RAW / NET_ADMIN 能力，以保证 nmap SYN 扫描与内网扫描可用。"));
+children.push(h2("1.3　部署方式总览"));
+children.push(table(
+  ["部署方式", "适用场景", "特点"],
+  [
+    ["Kali Linux 直接部署", "已有 Kali 环境，追求最大可控性", "推荐；工具链复用本机，无需容器"],
+    ["Docker 容器化部署", "宿主机非 Kali 或需快速拉起", "一键构建，隔离性好；首次构建 5–10 分钟"],
+  ],
+  [2600, 3200, 3200]
+));
+children.push(h2("1.4　版本与授权声明"));
+children.push(p("当前版本：v3.9.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+
+children.push(pageBreak());
+
+// ===== 第二章 安装部署步骤 =====
+children.push(h1("第二章　安装部署步骤"));
+children.push(h2("2.1　部署前准备（软硬件要求）"));
+children.push(h3("2.1.1　硬件最低要求"));
+children.push(table(
+  ["资源", "最低配置", "推荐配置"],
+  [
+    ["CPU", "2 核", "4 核及以上"],
+    ["内存", "2 GB", "4 GB 及以上（激进模式需更大）"],
+    ["磁盘", "10 GB", "20 GB 及以上（Kali 工具链 + nuclei 模板 + 字典）"],
+    ["网络", "可访问目标内网", "同时具备外网（模板更新 / 镜像拉取）"],
+  ],
+  [1400, 3200, 4400]
+));
+children.push(h3("2.1.2　软件要求"));
+children.push(table(
+  ["方式", "软件要求"],
+  [
+    ["Kali 直接部署", "Kali Linux 2023.x+、Python 3.10+、root 权限（nmap SYN 扫描需要）"],
+    ["Docker 部署", "Docker 20.x+、Docker Compose 2.x+、运行 Docker 的宿主机需 root/sudo"],
+  ],
+  [2200, 6800]
+));
+children.push(warn("nmap SYN 扫描（-sS）必须以 root 身份运行（需要原始套接字）。非 root 环境下将自动降级为 TCP Connect 扫描；Docker 模式已通过 cap_add 授予 NET_RAW / NET_ADMIN 能力。"));
+
+children.push(h2("2.2　方式一：Kali Linux 直接部署（推荐）"));
+children.push(h3("2.2.1　安装工具链"));
+children.push(...code([
+  "# Kali 通常已自带大部分工具，按需安装补充",
+  "sudo apt update && sudo apt install -y nmap masscan nikto hydra enum4linux whatweb gobuster smbclient curl nuclei python3-pip nginx",
+]));
+children.push(h3("2.2.2　更新 nuclei 模板"));
+children.push(...code([
+  "nuclei -update-templates",
+]));
+children.push(h3("2.2.3　安装 Python 依赖"));
+children.push(...code([
+  "cd linksec/backend",
+  "pip3 install -r requirements.txt --break-system-packages",
+]));
+children.push(h3("2.2.4　配置环境变量（可选，用于启用真实 AI）"));
+children.push(...code([
+  "cd linksec",
+  "cp .env.example .env",
+  "nano .env   # 填入 ANTHROPIC_API_KEY=sk-ant-xxx，不填则使用内置模拟分析模式",
+]));
+children.push(h3("2.2.5　启动后端（需 root）"));
+children.push(...code([
+  "# 开发调试模式",
+  "sudo python3 app.py",
+  "",
+  "# 生产模式（推荐）",
+  "sudo gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app",
+]));
+children.push(h3("2.2.6　部署前端"));
+children.push(...code([
+  "sudo mkdir -p /var/www/linksec",
+  "sudo cp frontend/public/index.html /var/www/linksec/",
+  "sudo cp docker/nginx-local.conf /etc/nginx/conf.d/linksec.conf",
+  "sudo nginx -s reload",
+]));
+children.push(h3("2.2.7　访问平台"));
+children.push(...code(["# 浏览器打开", "http://localhost"]));
+children.push(note("nginx-local.conf 中后端反代地址为 127.0.0.1:5000，适用于前后端同机部署。若后端与前端分机部署，需将 proxy_pass 改为后端实际 IP。"));
+
+children.push(h2("2.3　方式二：Docker 容器化部署"));
+children.push(h3("2.3.1　复制环境变量"));
+children.push(...code([
+  "cd linksec",
+  "cp .env.example .env   # 可选：填入 ANTHROPIC_API_KEY",
+]));
+children.push(h3("2.3.2　构建并启动"));
+children.push(...code([
+  "sudo docker compose up -d --build",
+]));
+children.push(p("首次构建约需 5–10 分钟（需拉取 kalilinux/kali-rolling 镜像并安装工具链）。构建过程中会尝试从 GitHub 下载 nuclei 最新二进制并更新模板；若网络受限会自动跳过，不影响启动。"));
+children.push(h3("2.3.3　常用容器命令"));
+children.push(...code([
+  "sudo docker compose logs -f backend   # 查看后端日志",
+  "sudo docker compose ps               # 查看容器状态",
+  "sudo docker compose down             # 停止并移除容器",
+  "sudo docker compose restart backend  # 重启后端",
+]));
+children.push(h3("2.3.4　访问平台"));
+children.push(...code(["# 浏览器打开", "http://localhost"]));
+
+children.push(h2("2.4　环境变量说明"));
+children.push(table(
+  ["变量", "必填", "默认值", "说明"],
+  [
+    ["ANTHROPIC_API_KEY", "否", "（空）", "Claude API 密钥；填写后启用真实 AI 分析，否则使用内置模拟模式"],
+    ["FLASK_ENV", "否", "production", "Flask 运行环境"],
+    ["LINKSEC_DB", "否", "backend/data/linksec.db", "SQLite 数据快照路径（v3.3 持久化）"],
+  ],
+  [2600, 900, 1800, 3700]
+));
+children.push(note("AI 引擎默认运行在「模拟模式」，无需联网即可演示。真实 AI 模式调用模型 claude-sonnet-4，需要有效的 Anthropic API Key。"));
+
+children.push(h2("2.5　部署验证与验收清单"));
+children.push(table(
+  ["检查项", "验证方法", "预期结果"],
+  [
+    ["后端健康检查", "curl http://localhost:5000/api/health", "返回 {status:online, version:3.2.1…}"],
+    ["前端可访问", "浏览器打开 http://localhost", "出现中文登录/仪表盘页面"],
+    ["API 反代正常", "浏览器打开 http://localhost/api/dashboard", "返回面板统计 JSON"],
+    ["工具可用性", "页面「设置/健康」或 /api/health", "各工具状态为可用/不可用列表"],
+    ["AI 分析（模拟）", "发起一次 AI 分析请求", "返回 mock 分析结果"],
+  ],
+  [2200, 3400, 3400]
+));
+
+children.push(pageBreak());
+
+// ===== 第三章 故障排查 =====
+children.push(h1("第三章　故障排查"));
+children.push(h2("3.1　常见问题速查表"));
+children.push(table(
+  ["症状", "可能原因", "解决方案"],
+  [
+    ["nmap SYN 扫描报错或无结果", "非 root 运行 / 缺少 NET_RAW 能力", "以 root 运行；Docker 模式确认 cap_add 含 NET_RAW/NET_ADMIN"],
+    ["页面能打开但 API 无响应", "后端未启动 / 反代地址错误", "检查 5000 端口监听；核对 nginx proxy_pass 地址"],
+    ["80 端口被占用", "已有 Web 服务", "停止占用进程或修改 nginx listen 端口"],
+    ["nuclei 模板找不到", "模板未更新 / 路径错误", "执行 nuclei -update-templates；检查 nuclei_templates 路径"],
+    ["弱口令爆破无结果", "rockyou.txt 未解压 / 路径错误", "cd /usr/share/wordlists && gunzip rockyou.txt.gz"],
+    ["AI 分析返回 mock", "未配置 ANTHROPIC_API_KEY", "在 .env 中填写有效 Key 并重启后端"],
+    ["Docker 构建失败", "外网受限 / GitHub API 超时", "重试；nuclei 下载失败会自动跳过，不影响启动"],
+    ["扫描超时中断", "timeout_seconds 默认 600s", "调大超时或改用快速侦察模式"],
+    ["重启后数据丢失", "数据存储为内存态", "见 4.4 数据存储说明，生产需接入持久化存储"],
+  ],
+  [2500, 2900, 3600]
+));
+
+children.push(h2("3.2　日志定位方法"));
+children.push(h3("3.2.1　Kali 直接部署"));
+children.push(...code([
+  "# 后端（前台运行时直接输出到终端）",
+  "sudo gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app --access-logfile - --error-logfile -",
+  "",
+  "# Nginx 错误日志",
+  "sudo tail -f /var/log/nginx/error.log",
+  "sudo tail -f /var/log/nginx/access.log",
+]));
+children.push(h3("3.2.2　Docker 部署"));
+children.push(...code([
+  "sudo docker compose logs -f backend",
+  "sudo docker compose logs -f frontend",
+  "sudo docker exec -it linksec-backend bash   # 进入后端容器排查",
+]));
+children.push(h2("3.3　网络与权限问题排查"));
+children.push(step(1, "确认端口监听：ss -lntp | grep -E ':(80|5000)'（本机）或 docker ps。"));
+children.push(step(2, "确认防火墙放行：sudo ufw status（若启用，放行 80/5000）。"));
+children.push(step(3, "确认 SELinux/AppArmor 未拦截：sudo aa-status。"));
+children.push(step(4, "确认容器能力：docker inspect linksec-backend 查看 CapAdd 是否含 NET_RAW/NET_ADMIN。"));
+children.push(h2("3.4　健康检查与诊断命令"));
+children.push(...code([
+  "curl http://localhost:5000/api/health          # 后端健康",
+  "curl http://localhost:5000/api/dashboard      # 面板统计",
+  "curl http://localhost/api/health              # 经 Nginx 反代",
+  "ss -lntp | grep -E ':(80|5000)'               # 端口监听",
+  "systemctl status nginx                        # Nginx 状态",
+]));
+children.push(note("后端 /api/health 接口会返回各扫描工具（nmap/nuclei/nikto/hydra 等）的可用性检测结果，可作为排查工具链缺失的首要入口。"));
+
+children.push(pageBreak());
+
+// ===== 第四章 运维维护 =====
+children.push(h1("第四章　运维维护"));
+children.push(h2("4.1　日常巡检"));
+children.push(bullet("每日：确认后端 /api/health 返回 online，检查容器/进程存活。"));
+children.push(bullet("每周：查看扫描任务列表与审计日志，清理过期任务。"));
+children.push(bullet("每月：执行 nuclei -update-templates 更新漏洞模板；apt update 更新工具链。"));
+children.push(h2("4.2　升级与更新"));
+children.push(h3("4.2.1　更新漏洞模板与工具链"));
+children.push(...code([
+  "# Kali 直接部署",
+  "sudo apt update && sudo apt upgrade -y",
+  "nuclei -update-templates",
+  "",
+  "# Docker 部署（重新构建镜像）",
+  "sudo docker compose build --no-cache backend",
+  "sudo docker compose up -d",
+]));
+children.push(h3("4.2.2　升级平台代码"));
+children.push(...code([
+  "# 拉取新版本代码后：",
+  "# Kali 直接部署",
+  "cd linksec/backend && pip3 install -r requirements.txt --break-system-packages",
+  "sudo systemctl restart gunicorn   # 或重启对应进程",
+  "",
+  "# Docker 部署",
+  "sudo docker compose up -d --build",
+]));
+children.push(h2("4.3　备份与恢复"));
+children.push(p("平台当前将扫描任务、漏洞、项目、攻击链、审计日志等数据保存在后端进程内存中，重启即丢失。生产环境建议："));
+children.push(bullet("在 app.py 中将内存存储（_projects、_vulns_db、_scan 等）替换为 SQLite/PostgreSQL 持久化（代码中已标注“生产请换 SQLite/PostgreSQL”）。"));
+children.push(bullet("定期导出渗透报告（POST /api/ai/report/:id）作为扫描结果的离线留存。"));
+children.push(bullet("对 .env 中的 API Key 等敏感配置做备份与访问控制。"));
+children.push(h2("4.4　安全加固建议"));
+children.push(bullet("平台不内置用户认证，务必仅在内网或受控环境部署，禁止直接暴露公网。"));
+children.push(bullet("在 Nginx 上增加访问控制（IP 白名单、HTTP Basic Auth）与 HTTPS（TLS）。"));
+children.push(bullet("限制 C2 会话、WebShell、终端执行等高危模块的访问范围。"));
+children.push(bullet("审计日志定期归档，便于追踪操作行为。"));
+children.push(h2("4.5　启停与进程管理（systemd 示例）"));
+children.push(p("以 systemd 管理后端服务（Kali 直接部署），创建 /etc/systemd/system/linksec.service："));
+children.push(...code([
+  "[Unit]",
+  "Description=LinkSec AutoTest AI Backend",
+  "After=network.target",
+  "",
+  "[Service]",
+  "WorkingDirectory=/opt/linksec/backend",
+  "ExecStart=/usr/bin/gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app",
+  "Restart=on-failure",
+  "User=root",
+  "",
+  "[Install]",
+  "WantedBy=multi-user.target",
+]));
+children.push(...code([
+  "sudo systemctl daemon-reload",
+  "sudo systemctl enable --now linksec",
+  "sudo systemctl status linksec",
+]));
+
+children.push(pageBreak());
+
+// ===== 第五章 性能调优 =====
+children.push(h1("第五章　性能调优"));
+children.push(h2("5.1　后端（gunicorn）调优"));
+children.push(p("gunicorn 默认配置为 2 worker / 4 thread。可根据宿主机核数调整："));
+children.push(bullet("worker 数建议为 CPU 核数 × 2 + 1（上限受内存约束）。"));
+children.push(bullet("threads 提升到 8–16 可改善并发扫描任务与 SSE 日志推送的响应。"));
+children.push(bullet("timeout 默认 600s，激进模式大网段扫描时可调至 900–1200s。"));
+children.push(...code([
+  "sudo gunicorn --bind 0.0.0.0:5000 --workers 4 --threads 8 --timeout 900 app:app",
+]));
+children.push(h2("5.2　扫描引擎调优"));
+children.push(p("扫描引擎的关键参数位于 scanner.py 的 _settings 中，可通过 PUT /api/settings 动态调整："));
+children.push(table(
+  ["参数", "默认值", "调优建议"],
+  [
+    ["max_concurrent_scans", "3", "并发扫描上限；内存充足可上调，注意工具并发压力"],
+    ["timeout_seconds", "600", "大网段/全端口扫描建议 900–1200"],
+    ["hydra_threads", "16", "弱口令爆破线程数；过高易触发目标防护"],
+    ["nmap_flags（按扫描配置）", "-T4 -p- --min-rate 5000", "激进模式 -T5 --min-rate 10000 速度更快但更易被检测"],
+  ],
+  [3000, 2600, 3400]
+));
+children.push(note("扫描速度与隐蔽性成反比。隐匿模式（-T2 --top-ports 500）用于规避 IDS，全面/激进模式用于完整评估，请按授权范围与目标承受能力选择。"));
+children.push(h2("5.3　Nginx 调优"));
+children.push(bullet("反代已关闭 proxy_buffering 并开启 chunked_transfer_encoding，保证 SSE 实时日志推送不断流，请勿回退。"));
+children.push(bullet("proxy_read_timeout 默认 600s，与后端 timeout 保持一致，避免长扫描时连接被断开。"));
+children.push(bullet("根据并发调整 nginx worker_processes 与 worker_connections。"));
+children.push(h2("5.4　系统级调优"));
+children.push(bullet("提高文件描述符上限：ulimit -n 65535（扫描会打开大量套接字）。"));
+children.push(bullet("确保 /usr/share/wordlists 字典完整可用（rockyou.txt 需解压）。"));
+children.push(bullet("nuclei 模板保持最新，可显著提升漏洞检出率。"));
+children.push(h2("5.5　AI 引擎调优"));
+children.push(bullet("默认模拟模式零开销、无需联网；真实 AI 模式调用 claude-sonnet-4，建议在报告生成与攻击链分析场景启用，日常扫描保持模拟模式即可。"));
+children.push(bullet("AI 分析为异步调用，max_tokens 上限 1024（分析）/ 2048（报告），复杂报告可适当调大。"));
+children.push(bullet("确保 ANTHROPIC_API_KEY 配额充足，避免高并发下触发限流。"));
+
+children.push(pageBreak());
+
+// ===== 附录 A：API 接口清单 =====
+children.push(h1("附录 A　API 接口清单"));
+children.push(p("后端基础地址：http://<host>:5000（经 Nginx 反代为 http://<host>/api/...）。"));
+children.push(table(
+  ["方法", "路径", "说明"],
+  [
+    ["GET", "/api/health", "健康检查 + 工具可用性"],
+    ["GET", "/api/dashboard", "面板统计（含工具状态）"],
+    ["GET", "/api/scans", "扫描任务列表"],
+    ["POST", "/api/scans", "创建扫描 {target, profile}"],
+    ["GET", "/api/scans/:id", "扫描详情"],
+    ["POST", "/api/scans/:id/stop", "停止扫描"],
+    ["GET", "/api/scans/:id/stream", "SSE 实时日志"],
+    ["GET", "/api/vulnerabilities", "漏洞列表（severity/scan_id 过滤，分页）"],
+    ["POST", "/api/ai/analyze", "AI 分析 {prompt, context}"],
+    ["POST", "/api/ai/report/:id", "生成渗透报告"],
+    ["GET/POST", "/api/projects", "项目列表 / 创建"],
+    ["GET/POST", "/api/chains", "攻击链列表 / 创建"],
+    ["GET/POST", "/api/c2/sessions", "C2 会话列表 / 注册"],
+    ["GET/POST", "/api/webshells", "WebShell 管理"],
+    ["POST", "/api/terminal/exec", "终端命令执行"],
+    ["GET/POST", "/api/knowledge", "知识库管理"],
+    ["GET/POST", "/api/skills", "技能包管理"],
+    ["GET/POST", "/api/tasks", "任务管理"],
+    ["GET", "/api/notifications", "通知列表"],
+    ["GET", "/api/audit", "审计日志"],
+    ["GET/PUT", "/api/settings", "系统设置读写"],
+  ],
+  [1600, 3400, 4000]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 B：扫描配置与工具链 =====
+children.push(h1("附录 B　扫描配置与工具链说明"));
+children.push(h2("B.1　扫描配置（profile）"));
+children.push(table(
+  ["配置", "执行阶段", "nmap 参数"],
+  [
+    ["快速侦察", "主机发现 + 端口扫描", "-T4 --top-ports 1000"],
+    ["全面渗透（默认）", "全阶段（除爆破）", "-T4 -p- --min-rate 5000"],
+    ["激进模式", "全阶段含弱口令爆破", "-T5 -p- --min-rate 10000"],
+    ["隐匿模式", "低速慢扫（规避检测）", "-T2 -sS --top-ports 500"],
+    ["Web 应用审计", "专注 HTTP/HTTPS 服务", "-T4 -p 80,443,8080,8443,8888,3000,5000,9090"],
+  ],
+  [2400, 3400, 3200]
+));
+children.push(h2("B.2　工具链与扫描阶段对照"));
+children.push(table(
+  ["工具", "作用", "扫描阶段"],
+  [
+    ["nmap", "主机发现、端口扫描、服务识别、NSE 漏洞脚本", "discovery / port_scan / vuln_scan"],
+    ["masscan", "大规模高速端口扫描", "port_scan（激进模式）"],
+    ["nikto", "Web 服务器漏洞扫描", "web_scan"],
+    ["whatweb", "Web 应用指纹识别", "web_scan"],
+    ["gobuster", "目录 / 子域名枚举", "web_scan"],
+    ["nuclei", "基于模板的漏洞扫描（CVE / 配置问题）", "vuln_scan"],
+    ["enum4linux", "SMB / NetBIOS 服务枚举", "service_enum"],
+    ["hydra", "多协议弱口令爆破（SSH/FTP/RDP…）", "brute_force（激进模式）"],
+    ["smbclient", "SMB 连接测试", "service_enum"],
+  ],
+  [1900, 4100, 3000]
+));
+children.push(note("平台启动时自动检测工具可用性，未安装的工具对应阶段会自动跳过，不影响其余阶段正常运行。"));
+
+children.push(pageBreak());
+
+// ===== 附录 C：v3.3 扩展功能（对标 CyberStrikeAI 补齐） =====
+children.push(h1("附录 C　v3.3 扩展功能说明"));
+children.push(p("v3.3 在 v3.2.1 基础上参照 CyberStrikeAI 最新版补齐以下能力（代码位于 backend/ext_v3.py 及新增模块 storage/rbac/assets/approvals/bots.py）。未包含任何目标域名/网站拦截（如政府域名保护）功能。"));
+children.push(h2("C.1　新增功能总览"));
+children.push(table(
+  ["模块", "说明", "关键接口"],
+  [
+    ["资产管理", "域名/IP/端口/服务归档、自动去重、合并、CSV/JSON 导入导出、扫描覆盖跟踪、漏洞关联", "/api/assets*"],
+    ["平台 RBAC", "多用户、角色（admin/operator/viewer）、登录令牌、按资源鉴权", "/api/auth/*、/api/users、/api/roles"],
+    ["人机协同审批", "高危操作（C2 指令/WebShell 执行/终端命令/技能执行/Payload 生成）审批模式，决策留痕、批准后自动回放执行", "/api/approvals*"],
+    ["机器人接入", "企业微信/钉钉/飞书/Slack/Telegram/QQ/通用 Webhook 通道管理、测试与群发", "/api/bots/*"],
+    ["SQLite 持久化", "全量存储每 10 秒快照落盘，重启自动恢复", "/api/storage/info"],
+    ["漏洞状态流转", "detected→confirmed→exploited→remediated 状态机", "POST /api/vulnerabilities/:id/status"],
+    ["攻击链增强", "图谱数据（nodes/edges）、步骤追加与回放", "/api/chains/:id/graph、/api/chains/:id/steps"],
+    ["AI 多智能体编排", "single / deep / plan-execute / supervisor 四种模式", "POST /api/ai/orchestrate"],
+    ["报告导出", "渗透报告 Markdown / HTML 文件下载", "GET /api/ai/report/:id/export"],
+  ],
+  [2200, 4200, 2600]
+));
+children.push(h2("C.2　登录与权限"));
+children.push(bullet("首次启动自动创建默认管理员 admin / admin123，登录后请立即修改密码（PUT /api/auth/password）。"));
+children.push(bullet("角色权限：admin 全部权限；operator 安全运营读写；viewer 只读（仅 GET）。"));
+children.push(bullet("除 /api/health 与 /api/auth/login 外，所有接口默认要求登录：请求头 Authorization: Bearer <token>，SSE 使用 ?token= 查询参数。"));
+children.push(bullet("如需关闭登录保护：PUT /api/settings 设置 {\"auth_enabled\": false}。"));
+children.push(h2("C.3　人机协同审批"));
+children.push(bullet("默认关闭；开启：PUT /api/settings 设置 {\"approval_mode\": true}。"));
+children.push(bullet("开启后，非 admin 角色执行高危操作返回 202 与 approval_id，操作挂起；admin 免审批直接执行。"));
+children.push(bullet("审批人批准后系统以审批人身份自动回放执行原请求，结果回写审批单；拒绝则操作不执行。全部决策写入审计日志。"));
+children.push(h2("C.4　SQLite 持久化"));
+children.push(bullet("路径由环境变量 LINKSEC_DB 指定，默认 backend/data/linksec.db。"));
+children.push(bullet("所有内存存储（扫描/漏洞/项目/攻击链/C2/WebShell/知识库/技能/任务/审计/通知/资产/用户/角色/审批单/机器人通道）每 10 秒自动快照，进程退出时兜底保存。"));
+children.push(bullet("Docker 部署建议为 backend 容器挂载持久卷保存 data/ 目录（docker-compose 中为 linksec-tmp 之外新增卷或目录映射）。"));
+children.push(note("新模块均在无 Kali 工具的环境可完整运行（审批、资产、RBAC、机器人、编排均为平台能力），不影响原扫描引擎的优雅降级逻辑。"));
+children.push(h2("C.5　迭代与版本标记约定"));
+children.push(p("每次迭代必须携带版本标记；纯 UI / 前端界面迭代使用特殊标记号区分，规则如下："));
+children.push(table(
+  ["标记形式", "含义", "示例"],
+  [
+    ["vX.Y.Z", "完整迭代：后端接口 / 功能逻辑 / 部署方式 / 文档变更", "v3.3.0"],
+    ["vX.Y.Z-UI<n>", "纯 UI / 前端迭代（特殊标记号）：仅界面、演示页、样式调整，不改变后端接口与部署方式", "v3.3.0-UI1、v3.3.0-UI2"],
+  ],
+  [2400, 4600, 2000]
+));
+children.push(bullet("每次迭代在包内 CHANGELOG.md 追加一条记录（日期、标记号、变更范围、变更摘要）。"));
+children.push(bullet("交付文件名同步携带标记号，例如 产品_v3.3.0-UI1_功能演示demo.html；页面内 logo/平台信息处同步显示标记号。"));
+children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 迭代不占用主版本号。"));
+children.push(table(
+  ["迭代记录", "标记号", "范围", "摘要"],
+  [
+    ["2026-11-30", "v3.9.0", "后端+前端+工具链", "LLM 多供应商（GLM/DeepSeek/Kimi/千问/OpenAI/Claude）；settings 持久化+interrupted 标记；make release 管线；Postgres 迁移设计"],
+    ["2026-11-23", "v3.8.0-beta.1", "前端+Ubuntu部署", "测试版大字体 UI；Ubuntu Docker/systemd 双部署；18080/15000 与稳定版 80/5000 同机共存"],
+    ["2026-11-20", "v3.7.0", "后端+前端+部署", "安全加固：XSS 转义/SSRF 防护/命令拦截/CORS 收紧/改密吊销/依赖升级/TLS 示例"],
+    ["2026-11-16", "v3.6.0", "后端+前端+文档", "组件管理：资产→组件→漏洞中间层，扫描服务指纹自动提取、主机实例与漏洞关联"],
+    ["2026-11-13", "v3.5.0", "后端+前端+文档", "安全整改（审批重放/职责分离/scrypt/密钥掩码/强制改密/异常收敛）+ Agent 工具调用循环"],
+    ["2026-11-13", "v3.4.0", "后端+前端+文档", "去特征化（源码零外部参考特征）+ Token 用量统计（单个任务/单次对话维度）"],
+    ["2026-11-13", "v3.3.1", "部署交付", "私有部署源三件套（latest.json 生成 / Nginx 只读托管 / 客户端更新回滚脚本），实测通过"],
+    ["2026-11-13", "v3.3.0", "后端+前端+文档", "补齐 9 项功能（资产管理/RBAC/审批/机器人/持久化/漏洞流转/攻击链图谱/AI 编排/报告导出）"],
+    ["2026-11-13", "v3.3.0-UI1", "纯 UI", "v3.3 全功能演示 HTML（登录/资产/审批/机器人/用户角色/编排/图谱回放）"],
+  ],
+  [1700, 1800, 2000, 3500]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 D：私有部署源搭建（v3.3.1） =====
+children.push(h1("附录 D　私有部署源搭建（v3.3.1）"));
+children.push(p("v3.3.1 提供私有部署源三件套（位于部署包 deploy-server/ 目录），可在自有公网服务器（如 134.175.131.134）搭建长期源码部署源，取代 GitHub 等外部下载依赖，实现一键更新。"));
+children.push(h2("D.1　服务端搭建（一次性，约 5 分钟）"));
+children.push(...code([
+  "# 1. 创建部署包目录并放入部署包 + 变更日志",
+  "sudo mkdir -p /srv/linksec-deploy",
+  "sudo cp LinkSec_AutoTest_AI_v3.3.1.zip CHANGELOG.md /srv/linksec-deploy/",
+  "",
+  "# 2. 生成版本清单 latest.json（含 SHA256）",
+  "sudo python3 gen_latest.py --dir /srv/linksec-deploy \\",
+  "    --version v3.3.1 --file LinkSec_AutoTest_AI_v3.3.1.zip \\",
+  "    --base-url https://134.175.131.134:8443 --note \"私有部署源上线\"",
+  "",
+  "# 3. 部署 Nginx 只读托管（8443 独立端口）",
+  "sudo cp nginx-deploy.conf /etc/nginx/conf.d/linksec-deploy.conf",
+  "sudo nginx -t && sudo nginx -s reload",
+  "",
+  "# 4. 验证",
+  "curl -sk https://134.175.131.134:8443/latest.json",
+]));
+children.push(note("每次发布新版本：上传新 zip + 更新 CHANGELOG.md → 重新运行 gen_latest.py 覆盖 latest.json 即可，无需重启 Nginx。"));
+children.push(h2("D.2　客户端更新"));
+children.push(...code([
+  "./update.sh --check     # 检查新版本",
+  "./update.sh             # 更新（自动备份、SHA256 校验、失败自动回滚）",
+  "./update.sh --force     # 强制重装当前版本",
+  "./update.sh --rollback  # 回滚到上一次备份",
+]));
+children.push(p("环境变量可覆盖：LINKSEC_UPDATE_URL（部署源地址，默认 https://134.175.131.134:8443）、LINKSEC_INSTALL_DIR（安装目录）。更新完成后按原部署方式重启（Docker：docker compose up -d --build；Kali：重启 gunicorn/systemd）。"));
+children.push(h2("D.3　安全要点"));
+children.push(bullet("部署源与业务应用分离（独立端口/目录），互不影响。"));
+children.push(bullet("Nginx 仅开放 GET、禁止目录浏览、仅放行 latest.json / CHANGELOG.md / LinkSec_AutoTest_AI_*.zip 三类文件，其余路径一律拒绝；访问日志单独归档。"));
+children.push(bullet("证书有效期监控（默认配置证书路径需按实际调整）；云服务器安全组仅放行 8443 与业务端口。"));
+children.push(bullet("客户端 SHA256 校验可防篡改；实测场景：清单被篡改 → 更新拒绝；解压失败 → 自动回滚。"));
+children.push(h2("D.4　实测记录（2026-11-13）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["--check 版本检查（未安装/已最新）", "通过"],
+    ["完整更新（下载 → SHA256 校验 → 解压 → 版本号写入）", "通过"],
+    ["清单 SHA256 被篡改", "更新被拒绝（校验失败）"],
+    ["--force 强制重装 + 旧版本备份", "通过"],
+    ["--rollback 回滚恢复旧目录", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 E：v3.4 变更说明（去特征化与 Token 统计） =====
+children.push(h1("附录 E　v3.4 变更说明"));
+children.push(h2("E.1　去特征化（源码清理）"));
+children.push(bullet("清除源码中全部外部参考特征：模块注释、路径名、流程名、图标与外部下载链接等，全库检索零残留。"));
+children.push(bullet("backend/Dockerfile 的 nuclei 安装改为 Kali 官方源（apt install nuclei），移除全部外部下载调用，构建不再依赖境外接口。"));
+children.push(bullet("部署源与客户端脚本同步清理外部品牌表述。"));
+children.push(h2("E.2　Token 用量统计（v3.4 新功能）"));
+children.push(p("按「单个任务」与「单次对话」维度记录输入/输出/总 Token 数（非全局汇总）。新增 backend/token_usage.py 台账模块。"));
+children.push(table(
+  ["范围", "记录时机"],
+  [
+    ["对话（conversation）", "POST /api/ai/analyze、POST /api/ai/orchestrate，按 conversation_id 自动聚合"],
+    ["任务（task）", "AI 分析类任务（POST /api/tasks type=ai_analysis）、扫描任务 AI 攻击链分析与报告阶段、技能包执行、攻击链 AI 分析、报告生成与导出"],
+  ],
+  [2600, 6400]
+));
+children.push(bullet("计数方式：模拟模式为启发式估算（CJK 字符 1:1、英文单词 ×1.3、其余 ×0.5，usage.estimated=true）；真实 AI 模式使用 API 返回的精确 usage。"));
+children.push(bullet("新接口：GET /api/ai/tokens?scope=conversation|task（按单个对话/任务聚合）、GET /api/ai/tokens/<id>（单条明细）、GET /api/ai/tokens/stats（维度统计）。"));
+children.push(bullet("前端：「AI 分析」页单次调用展示本次输入/输出/合计 Token；新增「Token 用量」页面（对话/任务双维度 Tab + 点击行查看逐条明细）。"));
+children.push(bullet("Token 记录随 SQLite 持久化（token_records 存储单元），重启不丢失。"));
+children.push(h2("E.3　实测记录（2026-11-13）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["同一对话多次请求自动聚合（消息数/合计累加）", "通过"],
+    ["编排 4 种模式均返回 usage（含调用次数）", "通过"],
+    ["扫描任务 AI 阶段 + 报告生成/导出计入同一任务", "通过（4 条明细累计 955 tokens）"],
+    ["AI 分析类任务计入任务维度", "通过"],
+    ["Token 记录持久化（重启后恢复）", "通过"],
+    ["全库外部特征检索", "零残留"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 F：v3.5 安全整改与 Agent 工具调用 =====
+children.push(h1("附录 F　v3.5 安全整改与 Agent 工具调用"));
+children.push(h2("F.1　P0 安全整改（对照外部评审）"));
+children.push(table(
+  ["整改项", "修复内容"],
+  [
+    ["审批重放窗口", "回放凭证改为一次性随机 exec_key（仅服务端内存持有），状态机 approved→executing→executed，执行后凭证即焚；伪造旧式凭证实测无效"],
+    ["审批职责分离", "审批人不能审批自己提交的申请（403）"],
+    ["admin 免审批", "改为可配置 approval_admin_bypass，默认关闭——开启审批模式后 admin 同样受审"],
+    ["密码哈希", "SHA-256+8 字节盐 → scrypt（N=2^14, r=8, p=1）+16 字节盐；旧格式哈希登录成功后自动升级"],
+    ["默认口令", "首次登录强制修改密码（must_change_password 标记 + 前端弹窗）"],
+    ["密钥回显", "机器人通道 webhook/token 对外掩码（https:******7890），明文仅存库；用户接口不回显 pwd/salt"],
+    ["异常信息", "终端/WebShell/通知异常细节收敛为通用提示，服务端留痕"],
+  ],
+  [2600, 6400]
+));
+children.push(h2("F.2　Agent 工具调用循环（P1）"));
+children.push(bullet("新增 POST /api/ai/agent：Claude function calling（tools 协议）驱动平台真实工具：nmap_scan（真实扫描引擎）、list_assets、get_scan、create_report，循环至模型给出结论或达到迭代上限（默认 8，上限 20）。"));
+children.push(bullet("模拟模式（无 API Key）内置决策序列，仍真实调用扫描引擎，离线可演示。"));
+children.push(bullet("前端「AI 分析」页新增 Agent 面板：工具调用轨迹（终端风格）+ 分析结论 + Token 用量。"));
+children.push(bullet("「多智能体编排」措辞修正为「多模式 AI 编排」（single/deep/plan-execute/supervisor 为多轮 prompt 编排，与 Agent 工具调用分列，表述与实际一致）。"));
+children.push(h2("F.3　实测记录（2026-11-13）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["默认口令强制改密（登录标记→改密→清除）", "通过"],
+    ["scrypt 存储 + 接口不回显 pwd/salt", "通过"],
+    ["webhook 密钥掩码（创建/列表）", "通过"],
+    ["admin 高危操作需审批（bypass 默认关）", "202 待审批"],
+    ["自我审批 → 403 职责分离", "通过"],
+    ["operator 申请 → admin 批准 → 回放执行（exec_key 即焚）", "通过"],
+    ["伪造旧式回放头 → 无效", "通过"],
+    ["Agent：2 次真实工具调用（list_assets + nmap_scan），扫描落库，Token 计入对话", "通过"],
+  ],
+  [4400, 4600]
+));
+children.push(note("政府域名拦截（tool_guard）经项目方决策维持不实现，风险自担；如需恢复另行立项。详细整改记录见仓库 docs/security-remediation.md。"));
+
+children.push(pageBreak());
+
+// ===== 附录 G：组件管理（v3.6.0） =====
+children.push(h1("附录 G　组件管理（v3.6.0）"));
+children.push(p("v3.6 补全「资产 → 组件 → 漏洞/CVE」关键中间层：资产是域名/IP，组件是运行其上的软件（Web 服务器/中间件/框架/数据库/组件库/操作系统/网络设备），漏洞落在具体组件版本上。"));
+children.push(h2("G.1　核心能力"));
+children.push(bullet("组件台账：名称+版本自动去重；支持类型/关键词检索与统计（总数、主机覆盖、关联漏洞数、类型分布）。"));
+children.push(bullet("扫描自动提取：扫描完成后自动解析服务指纹（nmap service/product/version），按常见服务名自动分类组件并关联主机实例（含端口与服务）；也可手动触发 POST /api/components/extract 或手动录入。"));
+children.push(bullet("漏洞关联：组件 ↔ 漏洞/CVE 关联（如 Log4j 2.14.1 → CVE-2021-44228），支撑版本化漏洞排查——某组件出现新 CVE 时快速定位全网受影响主机。"));
+children.push(bullet("数据随 SQLite 持久化（components 存储单元）。"));
+children.push(h2("G.2　接口清单"));
+children.push(table(
+  ["方法", "路径", "说明"],
+  [
+    ["GET/POST", "/api/components", "组件列表（type/q 过滤）/ 新增（自动去重）"],
+    ["GET", "/api/components/stats", "组件统计（类型分布/主机覆盖/关联漏洞）"],
+    ["POST", "/api/components/extract", "从扫描提取组件（默认最近一次扫描）"],
+    ["GET/PUT/DELETE", "/api/components/:id", "组件详情 / 更新 / 删除"],
+    ["GET/POST", "/api/components/:id/vulns", "查看 / 关联漏洞"],
+  ],
+  [2200, 3400, 3400]
+));
+children.push(h2("G.3　实测记录（2026-11-16）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["组件创建 + 名称/版本自动去重", "通过"],
+    ["从扫描服务指纹自动提取（Tomcat/MySQL/nginx/OpenSSH）", "4 个组件，类型分类正确"],
+    ["主机实例关联（IP:端口+服务）", "通过"],
+    ["统计（总数/主机覆盖/类型分布）", "通过"],
+    ["组件关联漏洞接口", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 H：v3.7 安全加固（审计整改） =====
+children.push(h1("附录 H　v3.7 安全加固（审计整改）"));
+children.push(p("v3.7.0 依据 docs/code-audit.md 审计结果，修复全部高危/中危/低危项。"));
+children.push(h2("H.1　修复清单"));
+children.push(table(
+  ["编号", "问题", "修复"],
+  [
+    ["H1", "存储型 XSS（前端未转义）", "新增 esc() 转义，所有用户可控字段插值包裹（83 处）"],
+    ["H2", "SSRF（webhook 未校验）", "新增 _validate_url，默认拒绝私网/回环/保留地址"],
+    ["H3", "命令执行边界", "统一危险命令拦截（rm/mkfs/dd/分区/关机等），终端与 WebShell 均生效"],
+    ["M2", "CORS 全开", "默认关闭跨域，LINKSEC_CORS_ORIGINS 按需配置"],
+    ["L2", "改密后旧 token 有效", "改密即吊销该用户全部 token"],
+    ["L1", "依赖版本旧", "flask 3.1.3 / flask-cors 6.0.1 / anthropic 0.40.0 / gunicorn 23.0.0"],
+    ["M1", "无 TLS", "新增 docker/nginx-tls.conf（HTTPS + CSP/X-Frame-Options 安全头）"],
+  ],
+  [900, 3000, 5100]
+));
+children.push(h2("H.2　新增环境变量"));
+children.push(table(
+  ["变量", "说明"],
+  [
+    ["LINKSEC_CORS_ORIGINS", "CORS 允许来源（逗号分隔，留空=仅同源）"],
+    ["LINKSEC_SSRF_ALLOW_PRIVATE", "设 1 时允许机器人 webhook 指向内网（自建内网场景）"],
+  ],
+  [3200, 5800]
+));
+children.push(h2("H.3　部署安全建议"));
+children.push(bullet("启用 HTTPS：docker/nginx-tls.conf 替换证书路径后启用。"));
+children.push(bullet("终端/WebShell 仅在受控内网使用，审批模式开启，容器最小权限运行。"));
+children.push(bullet("完整审计与残留风险见仓库 docs/code-audit.md。"));
+children.push(h2("H.4　实测记录（2026-11-20）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["危险命令拦截（rm/mkfs/dd/shred/重定向 /dev/sd）", "通过（终端 exec/stream 与 WebShell 均 403）"],
+    ["SSRF：webhook 指向 127.0.0.1/169.254.169.254", "被拒绝"],
+    ["前端 XSS：用户可控字段均已 esc 转义", "通过（83+70 处）"],
+    ["改密后旧 token 失效", "通过"],
+    ["依赖升级后导入与启动", "通过（flask 3.1.3 / anthropic 0.40.0）"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 I：Ubuntu 测试版（v3.8.0-beta.1） =====
+children.push(h1("附录 I　Ubuntu 测试版（v3.8.0-beta.1）"));
+children.push(p("本测试版适配 Ubuntu 22.04/24.04，提高 UI 字号，并采用独立端口/服务/容器/数据卷，可与稳定版 v3.7.0 在同一台服务器上同时运行。"));
+children.push(h2("I.1　端口与资源隔离"));
+children.push(table(
+  ["实例", "前端", "后端", "服务/容器标识"],
+  [
+    ["稳定版 v3.7.0", "80", "5000", "linksec-*"],
+    ["测试版 v3.8.0-beta.1", "18080", "127.0.0.1:15000", "linksec-test-* / linksec-test.service"],
+  ],
+  [2200, 1400, 2400, 3000]
+));
+children.push(h2("I.2　Ubuntu Docker 测试栈"));
+children.push(...code([
+  "cp .env.test.example .env.test",
+  "sudo docker compose -f docker-compose.test.yml --env-file .env.test up -d --build",
+  "sudo docker compose -f docker-compose.test.yml ps",
+  "curl http://127.0.0.1:18080/api/health",
+]));
+children.push(p("测试栈使用独立 Compose 项目名 linksec-test，容器与数据卷均带 test 前缀；前后端使用 host 网络，Nginx 监听 18080，后端仅监听回环 15000，后端不直接暴露公网。"));
+children.push(h2("I.3　Ubuntu 原生 systemd 部署"));
+children.push(...code([
+  "sudo bash deploy-ubuntu/install-test.sh",
+  "systemctl status linksec-test.service",
+  "curl http://127.0.0.1:15000/api/health",
+]));
+children.push(bullet("应用：/opt/linksec-test；前端：/var/www/linksec-test；数据库：/var/lib/linksec-test/linksec-test.db。"));
+children.push(bullet("systemd 服务用户 linksec-test（非 root），仅授予 CAP_NET_RAW/CAP_NET_ADMIN。"));
+children.push(bullet("访问：http://<Ubuntu服务器IP>:18080；环境文件：/etc/linksec-test.env。"));
+children.push(h2("I.4　大字体 UI"));
+children.push(table(
+  ["元素", "测试版字号"],
+  [
+    ["正文", "15px"], ["侧边导航", "13.5px"], ["表格正文", "12.5px"],
+    ["输入框", "13.5px"], ["页面标题", "24px"], ["统计数字", "28px"],
+  ],
+  [4500, 4500]
+));
+children.push(note("测试版前端统一使用同源 /api：访问 :18080 时由测试 Nginx 反代至 :15000，不会误连稳定版 :5000。1200px/900px 以下自动切换紧凑布局。"));
+children.push(h2("I.5　同机共存实测"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["稳定模拟服务 127.0.0.1:5000 与 beta Gunicorn 127.0.0.1:15000 同时监听", "通过"],
+    ["beta /api/health 版本", "3.8.0-beta.1"],
+    ["docker-compose.test.yml YAML 解析", "通过"],
+    ["install-test.sh Bash 语法", "通过"],
+    ["产品与 demo JavaScript 语法", "通过"],
+  ],
+  [5000, 4000]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 J：v3.9 多供应商与交付管线 =====
+children.push(h1("附录 J　v3.9 多供应商与交付管线"));
+children.push(h2("J.1　LLM 多供应商"));
+children.push(p("新增 backend/llm_providers.py 抽象层，统一 chat 与工具调用协议："));
+children.push(table(
+  ["供应商", "配置", "默认 Base URL"],
+  [
+    ["Anthropic Claude", "llm_provider=anthropic", "官方 API（原生 SDK）"],
+    ["智谱 GLM", "llm_provider=glm", "https://open.bigmodel.cn/api/paas/v4"],
+    ["Z.ai GLM", "llm_provider=zai", "https://api.z.ai/api/paas/v4"],
+    ["DeepSeek", "llm_provider=deepseek", "https://api.deepseek.com/v1"],
+    ["Kimi（月之暗面）", "llm_provider=kimi", "https://api.moonshot.cn/v1"],
+    ["通义千问", "llm_provider=qwen", "dashscope 兼容地址"],
+    ["OpenAI / 自定义", "llm_provider=openai / openai_compatible", "https://api.openai.com/v1 / 自定义"],
+  ],
+  [2200, 2600, 4200]
+));
+children.push(bullet("配置优先级：系统设置页（即时生效）> 环境变量 LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL > 旧 ANTHROPIC_API_KEY > mock。"));
+children.push(bullet("系统设置页新增「AI 引擎配置」面板：供应商下拉、模型、API Key（已保存不回显）、Base URL（自动预设）。"));
+children.push(bullet("Agent 工具循环兼容 OpenAI tool_calls 协议（归一化为内部 tool_use），GLM/DeepSeek 等可完整驱动扫描引擎工具。"));
+children.push(h2("J.2　任务持久化补强"));
+children.push(bullet("系统设置入 SQLite（settings 存储单元），重启保留。"));
+children.push(bullet("启动时运行中/待处理任务自动标记 interrupted 并审计留痕。"));
+children.push(h2("J.3　make release 交付管线"));
+children.push(...code([
+  "make release VERSION=v3.10.0        # 版本标记→打包→手册→提交→tag",
+  "make release-push VERSION=v3.10.0   # 额外推送（触发 GitHub Actions Release）",
+  "make test                           # py_compile + pyflakes",
+  "make package VERSION=v3.10.0        # 仅打包 zip",
+  "make docs                           # 仅生成部署手册 docx",
+]));
+children.push(bullet("scripts/release.sh 自动更新 frontend/backend/README 版本标记、打包 zip（排除数据/环境文件）、生成手册、提交与打 tag。"));
+children.push(bullet("scripts/package.py 负责 zip 打包；scripts/generate_deploy_doc.js 为手册生成器（本手册即由其生成）。"));
+children.push(h2("J.4　Postgres 迁移设计"));
+children.push(p("docs/architecture/postgres-migration.md 给出存储后端抽象、双图数据模型 v2（资产图+探索图）、迁移步骤与兼容策略；计划 v4.0.0 实施，SQLite 单机路径保留。"));
+children.push(h2("J.5　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["GLM 协议 analyze（假服务端端到端）", "通过（usage/model 正确）"],
+    ["GLM 协议 Agent 工具循环（tool_calls→list_assets）", "通过"],
+    ["系统设置保存后即时生效 + 重启恢复", "通过"],
+    ["重启后 running 任务 → interrupted + 审计", "通过"],
+    ["无 Key mock 回退", "通过"],
+    ["前端 JS 语法", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(new Paragraph({ spacing: { before: 400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "— 全文完 —", color: "808080", size: 20, font: FONT })] }));
+
+// ---------- 文档对象 ----------
+const doc = new Document({
+  numbering: {
+    config: [
+      {
+        reference: "bullet-list",
+        levels: [
+          { level: 0, format: LevelFormat.BULLET, text: "•", alignment: AlignmentType.LEFT,
+            style: { paragraph: { indent: { left: convertInchesToTwip(0.3), hanging: convertInchesToTwip(0.2) } } } },
+        ],
+      },
+      {
+        reference: "step-list",
+        levels: [
+          { level: 0, format: LevelFormat.DECIMAL, text: "%1.", alignment: AlignmentType.LEFT,
+            style: { paragraph: { indent: { left: convertInchesToTwip(0.4), hanging: convertInchesToTwip(0.25) } } } },
+        ],
+      },
+    ],
+  },
+  styles: {
+    default: {
+      document: { run: { font: FONT, size: 21 } },
+    },
+  },
+  sections: [{
+    properties: {
+      page: { margin: { top: 1440, bottom: 1440, left: 1440, right: 1440 } },
+    },
+    headers: {
+      default: new Header({
+        children: [new Paragraph({
+          alignment: AlignmentType.RIGHT,
+          children: [new TextRun({ text: "LinkSec·AutoTest AI 安装部署与运维手册", size: 16, color: "808080", font: FONT })],
+        })],
+      }),
+    },
+    footers: {
+      default: new Footer({
+        children: [new Paragraph({
+          alignment: AlignmentType.CENTER,
+          children: [
+            new TextRun({ text: "第 ", size: 16, color: "808080", font: FONT }),
+            new TextRun({ children: [PageNumber.CURRENT], size: 16, color: "808080", font: FONT }),
+            new TextRun({ text: " 页 / 共 ", size: 16, color: "808080", font: FONT }),
+            new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: "808080", font: FONT }),
+            new TextRun({ text: " 页", size: 16, color: "808080", font: FONT }),
+          ],
+        })],
+      }),
+    },
+    children,
+  }],
+});
+
+const out = process.argv[2] || "/sessions/jolly-upbeat-galileo/mnt/Downloads/LinkSec_AutoTest_AI_部署手册.docx";
+Packer.toBuffer(doc).then(buf => {
+  fs.writeFileSync(out, buf);
+  console.log("WROTE " + out + " (" + buf.length + " bytes)");
+});

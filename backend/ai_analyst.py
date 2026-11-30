@@ -1,13 +1,13 @@
 """
 LinkSec·AutoTest AI — AI 分析模块
-对接 Anthropic Claude API 进行智能漏洞分析与报告生成
+通过 LLM Provider 抽象层（llm_providers.py）对接多种大模型供应商
+（Anthropic / GLM / DeepSeek / Kimi / OpenAI 兼容），无配置时使用模拟模式。
 """
 
-import os
 import json
-import anthropic
 from datetime import datetime
 from token_usage import estimate_tokens
+from llm_providers import resolve_config, LLMProvider
 
 
 SYSTEM_PROMPT = """你是 LinkSec·AutoTest AI 平台的核心安全分析引擎。
@@ -69,24 +69,41 @@ AGENT_TOOLS_SCHEMA = [
 ]
 class AIAnalyst:
     def __init__(self):
-        api_key = os.environ.get('ANTHROPIC_API_KEY', '')
-        if api_key:
-            self.client = anthropic.Anthropic(api_key=api_key)
-        else:
-            self.client = None
+        self._settings_getter = None
+        self._provider_obj = None
+        self._provider_cfg = None
+
+    def bind_settings(self, getter):
+        """绑定系统设置读取器，使 /api/settings 的 llm_* 配置即时生效。"""
+        self._settings_getter = getter
+
+    def _provider(self):
+        """按当前配置懒构建 Provider；配置未变则复用；mock/无 Key 返回 None。"""
+        settings = self._settings_getter() if self._settings_getter else None
+        cfg = resolve_config(settings)
+        if cfg['provider'] == 'mock' or not cfg.get('api_key'):
+            self._provider_obj = None
+            return None
+        if cfg != self._provider_cfg:
+            self._provider_obj = LLMProvider(cfg)
+            self._provider_cfg = cfg
+        return self._provider_obj
+
+    def _model_name(self):
+        return (self._provider_cfg or {}).get('model', 'mock')
 
     def analyze(self, prompt: str, context: dict = None) -> dict:
         """
         分析漏洞或攻击链
-        如未配置 API Key，返回模拟分析结果
+        如未配置 LLM 供应商/API Key，返回模拟分析结果
         """
-        if self.client:
+        if self._provider():
             return self._real_analyze(prompt, context)
         return self._mock_analyze(prompt, context)
 
     def generate_report(self, scan: dict) -> dict:
         """生成渗透测试报告"""
-        if self.client:
+        if self._provider():
             return self._real_report(scan)
         return self._mock_report(scan)
 
@@ -103,26 +120,21 @@ class AIAnalyst:
         mode = mode or 'single'
         if mode not in ('single', 'deep', 'plan-execute', 'supervisor'):
             mode = 'single'
-        if self.client:
+        if self._provider():
             return self._real_orchestrate(goal, mode)
         return self._mock_orchestrate(goal, mode)
 
     def _real_orchestrate(self, goal: str, mode: str) -> dict:
         usage_log = []
+        provider = self._provider()
 
         def call(prompt, max_tokens=1024):
             try:
-                msg = self.client.messages.create(
-                    model='claude-sonnet-4-20250514',
-                    max_tokens=max_tokens,
-                    system=SYSTEM_PROMPT,
-                    messages=[{'role': 'user', 'content': prompt}]
-                )
-                u = msg.usage
-                usage_log.append((u.input_tokens, u.output_tokens))
-                return msg.content[0].text
-            except Exception as e:
-                return f'（AI 调用失败：{e}）'
+                text, usage = provider.chat(SYSTEM_PROMPT, prompt, max_tokens=max_tokens)
+                usage_log.append((usage.get('prompt_tokens', 0), usage.get('completion_tokens', 0)))
+                return text
+            except Exception:
+                return '（AI 调用失败）'
 
         result = {'success': True, 'mode': mode, 'goal': goal,
                   'timestamp': datetime.now().isoformat()}
@@ -211,7 +223,7 @@ class AIAnalyst:
         真实 AI 模式：Claude function calling（tools 协议）
         模拟模式：内置决策序列，仍真实调用 tool_executor（可离线演示）
         """
-        if self.client:
+        if self._provider():
             return self._real_agent(goal, tool_executor, max_iters)
         return self._mock_agent(goal, tool_executor)
 
@@ -225,31 +237,24 @@ class AIAnalyst:
             return f'工具执行异常：{type(e).__name__}'
 
     def _real_agent(self, goal, tool_executor, max_iters):
-        messages = [{'role': 'user', 'content': goal}]
+        provider = self._provider()
+        messages = [provider.user_msg(goal)]
         calls = []
         pt = ct = 0
         try:
             for i in range(max_iters):
-                resp = self.client.messages.create(
-                    model='claude-sonnet-4-20250514',
-                    max_tokens=1024,
-                    system=AGENT_SYSTEM_PROMPT,
-                    messages=messages,
-                    tools=AGENT_TOOLS_SCHEMA,
-                )
-                u = resp.usage
-                pt += u.input_tokens
-                ct += u.output_tokens
-                messages.append({'role': 'assistant', 'content': resp.content})
-                if resp.stop_reason == 'tool_use':
-                    for block in resp.content:
-                        if block.type == 'tool_use':
-                            result = self._run_tool(tool_executor, block.name, block.input or {})
-                            calls.append({'tool': block.name, 'params': block.input or {}, 'result': result[:300]})
-                            messages.append({'role': 'user', 'content': [
-                                {'type': 'tool_result', 'tool_use_id': block.id, 'content': result}]})
+                text, blocks, stop, usage = provider.chat_tools(
+                    AGENT_SYSTEM_PROMPT, messages, AGENT_TOOLS_SCHEMA, max_tokens=1024)
+                pt += usage.get('prompt_tokens', 0)
+                ct += usage.get('completion_tokens', 0)
+                messages.append(provider.assistant_msg(text, blocks))
+                if stop == 'tool_use' and blocks:
+                    for block in blocks:
+                        result = self._run_tool(tool_executor, block['name'], block['input'])
+                        calls.append({'tool': block['name'], 'params': block['input'],
+                                      'result': result[:300]})
+                        messages.append(provider.tool_result_msg(block['id'], result))
                     continue
-                text = ''.join(b.text for b in resp.content if b.type == 'text')
                 return {'success': True, 'iterations': i + 1, 'tool_calls': calls,
                         'analysis': text,
                         'usage': {'prompt_tokens': pt, 'completion_tokens': ct,
@@ -306,27 +311,17 @@ class AIAnalyst:
 {prompt}
 """
         try:
-            message = self.client.messages.create(
-                model='claude-sonnet-4-20250514',
-                max_tokens=1024,
-                system=SYSTEM_PROMPT,
-                messages=[{'role': 'user', 'content': full_prompt}]
-            )
-            u = message.usage
+            provider = self._provider()
+            text, usage = provider.chat(SYSTEM_PROMPT, full_prompt, max_tokens=1024)
             return {
                 'success':   True,
-                'analysis':  message.content[0].text,
-                'model':     'claude-sonnet-4',
+                'analysis':  text,
+                'model':     self._model_name(),
                 'timestamp': datetime.now().isoformat(),
-                'usage': {
-                    'prompt_tokens': u.input_tokens,
-                    'completion_tokens': u.output_tokens,
-                    'total_tokens': u.input_tokens + u.output_tokens,
-                    'estimated': False,
-                },
+                'usage': usage,
             }
         except Exception as e:
-            return {'success': False, 'error': str(e)}
+            return {'success': False, 'error': f'AI 调用失败：{type(e).__name__}'}
 
     def _real_report(self, scan: dict) -> dict:
         vulns_summary = json.dumps(
@@ -350,27 +345,17 @@ class AIAnalyst:
 请生成包含：执行摘要、主要发现、攻击链分析、修复建议（按优先级排序）的报告。
 """
         try:
-            message = self.client.messages.create(
-                model='claude-sonnet-4-20250514',
-                max_tokens=2048,
-                system=SYSTEM_PROMPT,
-                messages=[{'role': 'user', 'content': prompt}]
-            )
-            u = message.usage
+            provider = self._provider()
+            text, usage = provider.chat(SYSTEM_PROMPT, prompt, max_tokens=2048)
             return {
                 'success':   True,
-                'report':    message.content[0].text,
+                'report':    text,
                 'scan_id':   scan.get('id'),
                 'generated': datetime.now().isoformat(),
-                'usage': {
-                    'prompt_tokens': u.input_tokens,
-                    'completion_tokens': u.output_tokens,
-                    'total_tokens': u.input_tokens + u.output_tokens,
-                    'estimated': False,
-                },
+                'usage': usage,
             }
         except Exception as e:
-            return {'success': False, 'error': str(e)}
+            return {'success': False, 'error': f'AI 调用失败：{type(e).__name__}'}
 
     # ─── 模拟分析（无 API Key 时） ─────────────────────────────────────────────
 

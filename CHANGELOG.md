@@ -19,6 +19,17 @@
 
 ## 迭代记录
 
+### v3.9.0（2026-11-30）· 完整迭代 🚀
+
+- 变更范围：后端 + 前端 + 工具链（基座补课）
+- 内容：
+  1. **LLM 多供应商接入**：新增 `backend/llm_providers.py` 抽象层——anthropic（原生 SDK）与 openai_compatible（GLM / Z.ai / DeepSeek / Kimi / 通义千问 / OpenAI / 自定义 BaseURL）统一 chat 与工具调用协议；支持供应商别名（`glm`/`deepseek`/`kimi`…自动预设地址）；配置优先级 settings > 环境变量（LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL）> 旧 ANTHROPIC_API_KEY > mock；系统设置页新增「LLM 供应商」配置面板，保存即时生效无需重启；agent 工具循环兼容 OpenAI tool_calls 协议（归一化为内部 tool_use）
+  2. **任务持久化补强**：系统设置入 SQLite 持久化（settings 存储单元）；重启时运行中/待处理扫描与任务自动标记 interrupted 并审计留痕
+  3. **交付管线**：新增 `Makefile`、`scripts/release.sh`（一键版本标记→打包→手册→提交→tag，--push 推送）、`scripts/package.py`（zip 打包排除数据/环境文件）、手册生成器入库 `scripts/generate_deploy_doc.js`
+  4. **Postgres 迁移设计**：`docs/architecture/postgres-migration.md`（存储后端抽象、双图数据模型 v2、迁移步骤、兼容策略，v4.0 实施）
+- 实测：GLM 协议端到端（假服务端验证 analyze/agent 工具循环）、settings 重启恢复、interrupted 标记、mock 回退、前端 JS 语法
+- 交付物：`LinkSec_AutoTest_AI_v3.9.0.zip`、`LinkSec_AutoTest_AI_v3.9.0-UI1_功能演示demo.html`
+
 ### v3.8.0-beta.1（2026-11-23）· 测试版本 🧪
 
 - 变更范围：前端 + Ubuntu 部署 + 端口隔离

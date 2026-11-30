@@ -79,6 +79,7 @@ def register(app, G):
             storage.register(name, ref)
     storage.register('scans', scan_engine._scans)
     storage.register('vulns', scan_engine._vulns)
+    storage.register('settings', scan_engine._settings)
     storage.register('users', users)
     storage.register('roles', roles)
     storage.register('assets', _assets)
@@ -88,6 +89,23 @@ def register(app, G):
     storage.register('components', _components)
     storage.load()
 
+    # ── v3.9：重启恢复校验 — 上次运行中/待处理的任务标记为 interrupted（任务持久化补强）──
+    def _reconcile_interrupted():
+        n = 0
+        for s in scan_engine._scans.values():
+            if s.get('status') in ('running', 'pending'):
+                s['status'] = 'interrupted'
+                s['finished_at'] = _now()
+                n += 1
+        for t in G.get('_tasks', {}).values():
+            if t.get('status') in ('running', 'pending'):
+                t['status'] = 'interrupted'
+                t['updated_at'] = _now()
+                n += 1
+        if n and _audit:
+            _audit('system_boot', f'启动恢复：{n} 个运行中任务标记为 interrupted')
+    _reconcile_interrupted()
+
     # ── RBAC ────────────────────────────────────────────────────────────────
     rbac = rbac_mod.RBAC(users, roles)
     settings = scan_engine.get_settings()
@@ -95,6 +113,11 @@ def register(app, G):
     settings.setdefault('approval_mode', False)
     settings.setdefault('approval_admin_bypass', False)
     settings.setdefault('ai_mode', 'single')
+    # v3.9：LLM 供应商配置（mock / anthropic / glm / deepseek / kimi / openai_compatible）
+    settings.setdefault('llm_provider', '')
+    settings.setdefault('llm_model', '')
+    settings.setdefault('llm_api_key', '')
+    settings.setdefault('llm_base_url', '')
 
     def auth_enabled():
         return bool(scan_engine.get_settings().get('auth_enabled', True))
