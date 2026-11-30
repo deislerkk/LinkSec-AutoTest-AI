@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.12.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.13.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -164,6 +164,7 @@ const toc = [
   ["附录 K", "报告导出与工具巡检（v3.10）"],
   ["附录 L", "智能体与角色管理（v3.11）"],
   ["附录 M", "v3.12 知识库闭环修复"],
+  ["附录 N", "v3.13 小改版（收敛/自动修复/编排/demo PDF）"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -191,7 +192,7 @@ children.push(table(
   [2600, 3200, 3200]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v3.12.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v3.13.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -575,6 +576,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v3.13.0", "后端+前端+demo", "终端收敛+路由守卫（C2/WS/终端 403）；工具巡检自动修复全部；智能体单跑/编排中心/执行记录；demo PDF 真实生成"],
     ["2026-11-30", "v3.12.0", "后端+前端+部署", "知识库闭环：无状态签名 token（KB-01）；推理模型 thinking 兼容（KB-03）；tools_used 真实化+扫描完成门槛（KB-09/10）；service 文案版本注入（KB-04）；配置阶段说明（KB-08）"],
     ["2026-11-30", "v3.11.0", "后端+前端+文档", "智能体管理（一级导航，侦察/分析/利用/报告+自定义，报告智能体五段式规范）；自定义角色+18 项权限目录 CRUD；编排联动名册"],
     ["2026-11-30", "v3.10.0", "后端+前端+工具链", "报告预览/下载（Markdown/HTML/Word/PDF）；C2/WebShell 收敛隐藏；渗透工具自动巡检（一级目录）"],
@@ -1023,6 +1025,36 @@ children.push(table(
     ["reasoning_content 空正文诊断", "通过"],
     ["沙箱工具缺失扫描 → failed + skipped_stages + warnings", "通过"],
     ["前端 JS 语法 / install-test.sh bash 语法", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 N：v3.13 小改版（收敛/自动修复/编排/demo PDF） =====
+children.push(h1("附录 N　v3.13 小改版"));
+children.push(h2("N.1　收敛「终端」功能 + 路由守卫补全"));
+children.push(bullet("新增 terminal_enabled 开关（默认关闭）：前端隐藏终端入口、系统设置页开关控制；后端 /api/terminal/* 关闭时返回 403。"));
+children.push(bullet("补全 v3.10 收敛的路由守卫：/api/c2/*、/api/webshells/* 在开关关闭时同样返回 403（此前仅隐藏入口），统一 _converge() 装饰器实现。"));
+children.push(h2("N.2　工具巡检自动修复"));
+children.push(bullet("POST /api/tools/repair-all：批量自动安装全部缺失工具（逐项 try_install，含 apt/go 与结果校验），返回 repaired/failed/summary。"));
+children.push(bullet("前端「自动修复全部缺失」按钮 + 修复结果弹窗（成功/失败清单、失败项手工命令、重新巡检）。"));
+children.push(h2("N.3　智能体管理（参照 CyberStrikeAI 模式）"));
+children.push(bullet("单智能体运行：POST /api/agents/<id>/run——按该智能体职责（系统提示词）与工具白名单自主执行；白名单外工具不可用；报告智能体（无工具）为纯分析。"));
+children.push(bullet("编排中心：POST /api/agents/orchestrate——选定参与智能体 + 编排模式（single/deep/plan-execute/supervisor），返回分工结论与监督汇总。"));
+children.push(bullet("执行记录：GET /api/agents/runs——SQLite 持久化（保留最近 100 条）；前端「智能体列表 / 编排中心 / 执行记录」三页签。"));
+children.push(h2("N.4　demo PDF 真实生成"));
+children.push(bullet("演示 HTML 报告下载的 PDF 选项不再仅提示：内置离线最小 PDF 生成器（canvas 渲染中文 → 每页 JPEG → PDF 1.4 封装），点击即下载真实可打开的 PDF。"));
+children.push(bullet("产品后端 PDF 仍由 reportlab 生成（v3.10 起，HTTP 200 已实测），两者互不影响。"));
+children.push(h2("N.5　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["收敛守卫（terminal/c2/webshells 默认 403）", "通过"],
+    ["repair-all（沙箱非 root 返回 12 项手工命令）", "通过"],
+    ["agent run / orchestrate / runs 端到端", "通过"],
+    ["demo PDF 容器（pypdf 校验页数/MediaBox/图像，无 startxref 告警）", "通过"],
+    ["前后端与 demo JS 语法 / py_compile", "通过"],
   ],
   [4400, 4600]
 ));

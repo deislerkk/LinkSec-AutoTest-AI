@@ -92,6 +92,9 @@ def register(app, G):
     _agents_store = {}
     storage.register('agents', _agents_store)
     agent_center = agents_mod.AgentCenter(_agents_store)
+    # v3.13：智能体执行记录（单智能体运行 / 编排中心）
+    _agent_runs = []
+    storage.register('agent_runs', _agent_runs)
     # AI 编排（supervisor 等模式）引用启用中的智能体名册
     ai_analyst.bind_agents(agent_center.roster)
     storage.register('token_records', token_mod.LEDGER.records)
@@ -132,6 +135,8 @@ def register(app, G):
         'llm_provider': '', 'llm_model': '', 'llm_api_key': '', 'llm_base_url': '',
         # v3.10：功能收敛开关（C2/WebShell 默认隐藏，前端不展示入口）
         'c2_enabled': False, 'webshell_enabled': False,
+        # v3.13：终端功能收敛（默认隐藏，管理员可在系统设置启用）
+        'terminal_enabled': False,
     }.items():
         _s.setdefault(_k, _v)
 
@@ -344,6 +349,106 @@ def register(app, G):
             return jsonify({'error': err}), 400
         _audit('agent_toggle', f"智能体 {aid} → {'启用' if rec.get('enabled') else '禁用'}")
         return jsonify(rec)
+
+    # ── v3.13：智能体编排（参照 CyberStrikeAI 模式：命名智能体按职责+工具白名单执行）──
+    _SCAN_TOOL_NAMES = {'nmap', 'masscan', 'nikto', 'hydra', 'enum4linux', 'whatweb',
+                        'gobuster', 'smbclient', 'nuclei', 'subfinder', 'ffuf', 'sqlmap', 'curl'}
+
+    def _record_run(kind, agent_id, agent_name, goal, result):
+        rec = {'id': _uid(), 'kind': kind, 'agent_id': agent_id, 'agent_name': agent_name,
+               'goal': (goal or '')[:200], 'status': 'success' if result.get('success') else 'error',
+               'summary': (result.get('analysis') or result.get('summary') or
+                           result.get('error') or '')[:300],
+               'tool_calls': len(result.get('tool_calls', [])),
+               'created_at': _now()}
+        _agent_runs.insert(0, rec)
+        del _agent_runs[100:]   # 保留最近 100 条
+        return rec
+
+    def _scan_tool_executor(agent):
+        """按智能体工具白名单构建执行器（工具名 → 真实扫描引擎）。"""
+        allow = set(agent.get('tools') or [])
+        has_scan = bool(allow & _SCAN_TOOL_NAMES)
+        executor = {}
+
+        def _run_scan_sync(target, profile='quick_recon'):
+            try:
+                sid = scan_engine.create_scan(target, profile)
+                scan_engine.run_scan(sid)
+                s = scan_engine.get_scan(sid) or {}
+                return (f'扫描 {sid} 完成：{s.get("profile_name","")}，主机 {len(s.get("hosts", []))} 台，'
+                        f'漏洞 {len(s.get("vuln_ids", []))} 个，风险 {s.get("risk_score", 0)}/10，'
+                        f'实际执行工具 {len(s.get("tools_used", []))} 项')
+            except Exception as e:
+                return f'扫描启动异常：{type(e).__name__}'
+
+        def _get_scan(scan_id):
+            s = scan_engine.get_scan(scan_id)
+            if not s:
+                return '扫描不存在'
+            return (f'目标 {s.get("target")}，状态 {s.get("status")}，'
+                    f'主机 {len(s.get("hosts", []))} 台，漏洞 {len(s.get("vuln_ids", []))} 个，'
+                    f'风险 {s.get("risk_score", 0)}/10')
+
+        def _create_report(scan_id):
+            s = scan_engine.get_scan(scan_id)
+            if not s:
+                return '扫描不存在'
+            r = ai_analyst.generate_report(s)
+            return (r.get('report', '') or '')[:1000]
+
+        if has_scan:
+            executor['nmap_scan'] = _run_scan_sync
+            executor['get_scan'] = _get_scan
+        if agent.get('id') == 'reporter' or (not allow):
+            executor['create_report'] = _create_report
+        return executor
+
+    @app.route('/api/agents/<aid>/run', methods=['POST'])
+    def run_agent(aid):
+        rec = agent_center.get(aid)
+        if not rec:
+            return jsonify({'error': '智能体不存在'}), 404
+        if not rec.get('enabled'):
+            return jsonify({'error': '智能体已禁用，请先启用'}), 400
+        d = request.get_json(silent=True) or {}
+        goal = (d.get('goal') or '').strip()
+        if not goal:
+            return jsonify({'error': '目标（goal）不能为空'}), 400
+        max_iters = min(int(d.get('max_iters', 8)), 20)
+        executor = _scan_tool_executor(rec)
+        # v3.13：以该智能体的系统提示词作为职责与行为边界
+        result = ai_analyst.agent_run(goal, executor, max_iters=max_iters,
+                                      system=(rec.get('prompt') or None))
+        run = _record_run('agent', aid, rec.get('name', aid), goal, result)
+        _audit('agent_run', f"智能体 {aid}（{rec.get('name')}）执行：{goal[:60]} → "
+                            f"{'成功' if result.get('success') else '失败'}，工具调用 {len(result.get('tool_calls', []))} 次")
+        result['run_id'] = run['id']
+        result['agent'] = rec.get('name')
+        result['tools_whitelist'] = rec.get('tools') or []
+        return jsonify(result)
+
+    @app.route('/api/agents/orchestrate', methods=['POST'])
+    def orchestrate_agents():
+        d = request.get_json(silent=True) or {}
+        goal = (d.get('goal') or '').strip()
+        mode = d.get('mode') or 'supervisor'
+        if not goal:
+            return jsonify({'error': '目标（goal）不能为空'}), 400
+        ids = d.get('agents') or []
+        selected = [agent_center.get(aid) for aid in ids if agent_center.get(aid)]
+        selected = [a for a in selected if a.get('enabled')]
+        if not selected:
+            return jsonify({'error': '未选择启用的智能体'}), 400
+        result = ai_analyst.orchestrate(goal, mode, roster=selected)
+        run = _record_run('orchestrate', ','.join(ids), f'编排中心（{len(selected)} 智能体）',
+                          goal, result)
+        result['run_id'] = run['id']
+        return jsonify(result)
+
+    @app.route('/api/agents/runs', methods=['GET'])
+    def list_agent_runs():
+        return jsonify(_agent_runs[:50])
 
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # 资产管理
@@ -924,6 +1029,15 @@ def register(app, G):
         _audit('tool_install', f'工具安装 {tool}：{"成功" if ok else "失败/未执行"} — {msg[:80]}')
         return jsonify({'tool': tool, 'ok': ok, 'message': msg,
                         'install_cmd': tools_center.install_cmd(tool)})
+
+    # v3.13：自动修复全部缺失工具（一键修复）
+    @app.route('/api/tools/repair-all', methods=['POST'])
+    def tools_repair_all():
+        import tools_center
+        report = tools_center.repair_all()
+        _audit('tool_repair_all',
+               f'批量修复：{len(report["repaired"])}/{report["total"]} 成功，失败 {len(report["failed"])}')
+        return jsonify(report)
 
     @app.route('/api/tools/install-cmd', methods=['GET'])
     def tools_install_cmd():

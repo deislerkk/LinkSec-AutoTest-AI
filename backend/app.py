@@ -10,6 +10,7 @@ v3.4：Token 用量统计（按单个任务/单次对话记录）
 
 from flask import Flask, jsonify, request, Response
 from flask_cors import CORS
+import functools
 import json, time, threading, uuid, subprocess, os, shlex
 from datetime import datetime
 from scanner import ScanEngine
@@ -25,6 +26,26 @@ scan_engine = ScanEngine()
 ai_analyst  = AIAnalyst()
 # v3.9：AI 分析读取 /api/settings 的 llm_* 配置（供应商/模型/Key/BaseURL）
 ai_analyst.bind_settings(lambda: scan_engine.get_settings())
+
+
+# ─── v3.13：功能收敛守卫（C2 / WebShell / 终端 默认隐藏，管理员可在系统设置启用）───
+_CONVERGE_CN = {'c2_enabled': 'C2 框架', 'webshell_enabled': 'WebShell', 'terminal_enabled': '终端'}
+
+def _converge(key):
+    """装饰器：功能开关关闭时，对应路由统一返回 403（功能收敛）。"""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            try:
+                enabled = bool(scan_engine.get_settings().get(key, False))
+            except Exception:
+                enabled = False
+            if not enabled:
+                name = _CONVERGE_CN.get(key, key)
+                return jsonify({'error': f'{name}功能已禁用（v3.13 功能收敛，管理员可在系统设置中启用）'}), 403
+            return fn(*args, **kwargs)
+        return wrapper
+    return deco
 
 # ─── 内存存储（生产请换 SQLite/PostgreSQL） ───────────────────────────────────
 _projects   = {}
@@ -69,7 +90,7 @@ def _dangerous_cmd(cmd):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @app.route('/api/health')
 def health():
-    return jsonify({'status':'online','version':'3.12.0','platform':'LinkSec·AutoTest AI','timestamp':_now()})
+    return jsonify({'status':'online','version':'3.13.0','platform':'LinkSec·AutoTest AI','timestamp':_now()})
 
 @app.route('/api/dashboard')
 def dashboard():
@@ -262,10 +283,12 @@ def analyze_chain(cid):
 # C2 框架
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @app.route('/api/c2/sessions', methods=['GET'])
+@_converge('c2_enabled')
 def list_c2():
     return jsonify(list(_c2_sessions.values()))
 
 @app.route('/api/c2/sessions', methods=['POST'])
+@_converge('c2_enabled')
 def register_c2():
     d = request.get_json()
     sid = _uid()
@@ -281,6 +304,7 @@ def register_c2():
     return jsonify(_c2_sessions[sid]),201
 
 @app.route('/api/c2/sessions/<sid>/command', methods=['POST'])
+@_converge('c2_enabled')
 def c2_command(sid):
     if sid not in _c2_sessions: return jsonify({'error':'会话不存在'}),404
     d = request.get_json()
@@ -291,11 +315,13 @@ def c2_command(sid):
     return jsonify(cmd),201
 
 @app.route('/api/c2/sessions/<sid>/commands', methods=['GET'])
+@_converge('c2_enabled')
 def c2_commands(sid):
     if sid not in _c2_sessions: return jsonify({'error':'不存在'}),404
     return jsonify(_c2_sessions[sid]['commands'])
 
 @app.route('/api/c2/payload', methods=['POST'])
+@_converge('c2_enabled')
 def gen_payload():
     """生成 Beacon payload（仅框架示例，不含真实恶意代码）"""
     d = request.get_json()
@@ -313,10 +339,12 @@ def gen_payload():
 # WebShell 管理
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @app.route('/api/webshells', methods=['GET'])
+@_converge('webshell_enabled')
 def list_webshells():
     return jsonify(list(_webshells.values()))
 
 @app.route('/api/webshells', methods=['POST'])
+@_converge('webshell_enabled')
 def add_webshell():
     d = request.get_json()
     wid = _uid()
@@ -334,6 +362,7 @@ def add_webshell():
     return jsonify(_webshells[wid]),201
 
 @app.route('/api/webshells/<wid>', methods=['GET','PUT','DELETE'])
+@_converge('webshell_enabled')
 def webshell_ops(wid):
     if wid not in _webshells: return jsonify({'error':'不存在'}),404
     if request.method=='GET': return jsonify(_webshells[wid])
@@ -345,6 +374,7 @@ def webshell_ops(wid):
     return jsonify({'deleted':wid})
 
 @app.route('/api/webshells/<wid>/exec', methods=['POST'])
+@_converge('webshell_enabled')
 def webshell_exec(wid):
     if wid not in _webshells: return jsonify({'error':'不存在'}),404
     d = request.get_json()
@@ -366,6 +396,7 @@ def webshell_exec(wid):
 # 终端
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @app.route('/api/terminal/exec', methods=['POST'])
+@_converge('terminal_enabled')
 def terminal_exec():
     d = request.get_json()
     cmd = d.get('command','').strip()
@@ -388,6 +419,7 @@ def terminal_exec():
     return jsonify({'command':cmd,'output':out,'timestamp':_now()})
 
 @app.route('/api/terminal/stream', methods=['POST'])
+@_converge('terminal_enabled')
 def terminal_stream():
     """SSE 流式终端输出"""
     d = request.get_json()

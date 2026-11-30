@@ -98,3 +98,23 @@ def try_install(tool):
         return False, '该工具无自动安装方式，请查阅官方文档'
     except Exception as e:
         return False, f'安装异常：{type(e).__name__}'
+
+
+def repair_all(progress_cb=None):
+    """v3.13：自动修复全部缺失工具（逐项 try_install）。
+    返回 {'repaired': [...], 'failed': [{name, reason}], 'skipped': [...], 'total': n}
+    progress_cb(name, index, total) 供进度回传（预留）。"""
+    missing = [d['name'] for d in scan_all() if not d['available']]
+    repaired, failed = [], []
+    for i, name in enumerate(missing, 1):
+        if progress_cb:
+            try:
+                progress_cb(name, i, len(missing))
+            except Exception:
+                pass
+        ok, msg = try_install(name)
+        (repaired if ok else failed).append(
+            {'name': name, 'message': msg} if ok else {'name': name, 'reason': msg})
+    return {'repaired': repaired, 'failed': failed,
+            'total': len(missing),
+            'summary': f'修复 {len(repaired)}/{len(missing)}，失败 {len(failed)}'}

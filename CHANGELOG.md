@@ -19,6 +19,17 @@
 
 ## 迭代记录
 
+### v3.13.0（2026-11-30）· 完整迭代 🚀（小改版：功能收敛 + 工具自动修复 + 智能体编排）
+
+- 变更范围：后端 + 前端 + demo
+- 内容：
+  1. **收敛「终端」功能**：新增 `terminal_enabled` 开关（默认关闭）；前端侧边栏隐藏终端入口，系统设置页新增开关；后端 `/api/terminal/*` 关闭时统一返回 403。同时为 v3.10 的 C2/WebShell 收敛补齐**路由守卫**（此前仅隐藏入口、接口未禁用，与文档不符）——`/api/c2/*`、`/api/webshells/*` 关闭时同样 403，统一 `_converge()` 装饰器实现
+  2. **工具巡检自动修复**：`tools_center.repair_all()` 批量自动安装全部缺失工具（逐项 try_install + 结果报告）；`POST /api/tools/repair-all`；前端新增「自动修复全部缺失」按钮与修复结果弹窗（已修复/失败+手工命令/重新巡检）
+  3. **智能体管理参照 CyberStrikeAI 模式升级**：① 单智能体运行——`POST /api/agents/<id>/run` 按该智能体职责（系统提示词）与工具白名单自主执行（agent_run 支持自定义 system；白名单外工具不可用；reporter 无工具=纯分析）；② 编排中心——`POST /api/agents/orchestrate` 选择参与智能体+编排模式（single/deep/plan-execute/supervisor），结果返回分工结论与汇总；③ 执行记录——`GET /api/agents/runs` 持久化（SQLite，保留 100 条）；前端智能体页升级为「智能体列表 / 编排中心 / 执行记录」三页签
+  4. **demo PDF 真实生成**：报告下载 PDF 不再仅提示——离线最小 PDF 生成器（canvas 渲染中文 → 每页 JPEG → PDF 1.4 封装（xref/startxref 正确），无外部依赖），点击即下载真实可打开的 PDF 文件
+- 实测：收敛守卫（terminal/c2/webshells 默认 403）；repair-all（沙箱非 root 返回 12 项手工命令）；agent run/orchestrate/runs 端到端；PDF 容器经 pypdf 校验（页数/MediaBox/图像解码无告警）；前后端与 demo JS 语法通过
+- 交付物：`LinkSec_AutoTest_AI_v3.13.0.zip`、`LinkSec_AutoTest_AI_v3.13.0-UI1_功能演示demo.html`、部署手册（附录 N：v3.13 小改版）
+
 ### v3.12.0（2026-11-30）· 完整迭代 🚀（问题知识库闭环版）
 
 - 变更范围：后端 + 前端 + 部署（KB-01/03/04/08/09/10 修复）

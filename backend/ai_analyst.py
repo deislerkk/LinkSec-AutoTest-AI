@@ -121,18 +121,20 @@ class AIAnalyst:
 
     # ─── 多智能体编排（多智能体编排：single/deep/plan-execute/supervisor）───
 
-    def orchestrate(self, goal: str, mode: str = 'single') -> dict:
+    def orchestrate(self, goal: str, mode: str = 'single', roster: list = None) -> dict:
         """按编排模式对目标进行智能分析。
 
         single        单智能体：直接分析
         deep          深度模式：分析 + 自省复核补充
         plan-execute  计划-执行：先生成阶段计划，再逐阶段产出结果
         supervisor    监督模式：拆分为多个专家视角并行分析后汇总
+        roster        v3.13：可选指定参与智能体（缺省用启用名册）
         """
         mode = mode or 'single'
         if mode not in ('single', 'deep', 'plan-execute', 'supervisor'):
             mode = 'single'
-        roster = self._roster()
+        if roster is None:
+            roster = self._roster()
         if self._provider():
             result = self._real_orchestrate(goal, mode, roster)
         else:
@@ -246,15 +248,17 @@ class AIAnalyst:
 
     # ─── Agent 工具调用循环（v3.5：AI 通过 function calling 驱动平台工具）─────
 
-    def agent_run(self, goal, tool_executor, max_iters=8):
+    def agent_run(self, goal, tool_executor, max_iters=8, system=None):
         """自主智能体循环：AI 决策 → 调用平台工具 → 读取结果 → 继续，直至给出结论。
 
         tool_executor: {tool_name: callable(**params) -> str}
         真实 AI 模式：Claude function calling（tools 协议）
         模拟模式：内置决策序列，仍真实调用 tool_executor（可离线演示）
+        system: 自定义系统提示词（v3.13：命名智能体的职责/边界），缺省用 AGENT_SYSTEM_PROMPT
         """
+        system = system or AGENT_SYSTEM_PROMPT
         if self._provider():
-            return self._real_agent(goal, tool_executor, max_iters)
+            return self._real_agent(goal, tool_executor, max_iters, system)
         return self._mock_agent(goal, tool_executor)
 
     def _run_tool(self, tool_executor, name, params):
@@ -266,7 +270,7 @@ class AIAnalyst:
         except Exception as e:
             return f'工具执行异常：{type(e).__name__}'
 
-    def _real_agent(self, goal, tool_executor, max_iters):
+    def _real_agent(self, goal, tool_executor, max_iters, system=AGENT_SYSTEM_PROMPT):
         provider = self._provider()
         messages = [provider.user_msg(goal)]
         calls = []
@@ -274,7 +278,7 @@ class AIAnalyst:
         try:
             for i in range(max_iters):
                 text, blocks, stop, usage = provider.chat_tools(
-                    AGENT_SYSTEM_PROMPT, messages, AGENT_TOOLS_SCHEMA, max_tokens=1024)
+                    system, messages, AGENT_TOOLS_SCHEMA, max_tokens=1024)
                 pt += usage.get('prompt_tokens', 0)
                 ct += usage.get('completion_tokens', 0)
                 messages.append(provider.assistant_msg(text, blocks))

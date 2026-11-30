@@ -288,7 +288,7 @@ body{font-size:15px;line-height:1.62}
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.12.0</div>
+    <div class="logo-badge">v3.13.0</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -315,7 +315,7 @@ body{font-size:15px;line-height:1.62}
       <div class="sidebar-label">渗透工具</div>
       <div class="nav-item" id="navC2" style="display:none" onclick="nav('c2',this)"><i class="ti ti-satellite ni"></i>C2 框架<span class="nav-badge nb-orange" id="badgeC2">0</span></div>
       <div class="nav-item" id="navWS" style="display:none" onclick="nav('webshells',this)"><i class="ti ti-terminal-2 ni"></i>WebShell<span class="nav-badge nb-green" id="badgeWS">0</span></div>
-      <div class="nav-item" onclick="nav('terminal',this)"><i class="ti ti-terminal ni"></i>终端</div>
+      <div class="nav-item" id="navTerminal" style="display:none" onclick="nav('terminal',this)"><i class="ti ti-terminal ni"></i>终端</div>
     </div>
     <div class="sidebar-divider"></div>
     <div class="sidebar-section">
@@ -708,6 +708,9 @@ async function refresh() {
     if (nc2) nc2.style.display = settings.c2_enabled ? '' : 'none';
     const nws = document.getElementById('navWS');
     if (nws) nws.style.display = settings.webshell_enabled ? '' : 'none';
+    // v3.13：终端功能收敛（默认隐藏）
+    const ntm = document.getElementById('navTerminal');
+    if (ntm) ntm.style.display = settings.terminal_enabled ? '' : 'none';
   }
   try {
     const ts = await api('/tools/status');
@@ -1952,6 +1955,7 @@ function pgSettings() {
           <div style="display:flex;gap:6px">
             <button class="btn btn-sm" id="btnC2" onclick="toggleGov('c2_enabled')">加载中…</button>
             <button class="btn btn-sm" id="btnWS" onclick="toggleGov('webshell_enabled')">加载中…</button>
+            <button class="btn btn-sm" id="btnTerminal" onclick="toggleGov('terminal_enabled')">加载中…</button>
           </div>
         </div>
         <div class="item-card" style="flex:1;min-width:220px">
@@ -1964,7 +1968,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.12.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.13.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -1998,6 +2002,7 @@ async function loadGovSettings() {
   const ab = document.getElementById('btnAdminBypass'); if (ab) ab.textContent = on(s.approval_admin_bypass);
   const bc2 = document.getElementById('btnC2'); if (bc2) bc2.textContent = 'C2：' + on(s.c2_enabled);
   const bws = document.getElementById('btnWS'); if (bws) bws.textContent = 'WebShell：' + on(s.webshell_enabled);
+  const btm = document.getElementById('btnTerminal'); if (btm) btm.textContent = '终端：' + on(s.terminal_enabled);
   const si = document.getElementById('storageInfo');
   const st = await api('/storage/info');
   if (si && st) si.innerHTML = `DB：<code style="color:var(--accent);font-size:9px">${st.db_path}</code>`;
@@ -2705,8 +2710,11 @@ function downloadReport(scanId, fmt) {
 /* ── 工具巡检（一级模块：检测缺失工具 → 修复/下载）── */
 async function pgTools() {
   document.getElementById('mainArea').innerHTML = `
-  <div class="page-header"><div><div class="page-title">工具巡检</div><div class="page-subtitle">渗透测试工具链健康检查 · 缺失工具一键修复 / 下载</div></div>
-    <div class="header-actions"><button class="btn btn-primary" onclick="pgTools()"><i class="ti ti-refresh"></i>立即巡检</button></div>
+  <div class="page-header"><div><div class="page-title">工具巡检</div><div class="page-subtitle">渗透测试工具链健康检查 · 缺失工具一键修复 / 下载（v3.13 支持自动修复全部）</div></div>
+    <div class="header-actions">
+      <button class="btn btn-primary" onclick="repairAllTools()"><i class="ti ti-wand"></i>自动修复全部缺失</button>
+      <button class="btn btn-secondary" onclick="pgTools()"><i class="ti ti-refresh"></i>立即巡检</button>
+    </div>
   </div>
   <div class="content" style="padding-bottom:40px">
     <div class="stat-grid" id="toolStats"></div>
@@ -2732,6 +2740,24 @@ async function pgTools() {
   const bt = document.getElementById('badgeTools');
   if (bt) { bt.textContent = missing.length || ''; bt.style.display = missing.length ? '' : 'none'; }
 }
+/* v3.13：自动修复全部缺失工具 */
+async function repairAllTools() {
+  toast('正在自动修复全部缺失工具（可能需要几分钟）…','info',6000);
+  const d = await api('/tools/repair-all', {method:'POST'});
+  if (!d) { toast('自动修复请求失败','err'); return; }
+  const rows = [
+    ...(d.repaired||[]).map(r=>`<div class="t-line"><span class="t-tag ok">[已修复]</span><span class="t-msg">${esc(r.name)} — ${esc(r.message)}</span></div>`),
+    ...(d.failed||[]).map(f=>`<div class="t-line"><span class="t-tag warn">[失败]</span><span class="t-msg">${esc(f.name)} — ${esc(f.reason)}</span></div>`),
+  ].join('');
+  openModal('自动修复结果', `
+    <div style="font-size:11px;color:var(--text2);margin-bottom:8px">${esc(d.summary||'')}；失败项请以 root 执行对应安装命令后重新巡检</div>
+    <div class="terminal" style="max-height:40vh;overflow-y:auto">${rows || '<div style="color:var(--text3)">无缺失工具</div>'}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
+      <button class="btn btn-primary" onclick="closeModal();pgTools()">重新巡检</button>
+    </div>`);
+  pgTools();
+}
 async function installTool(name) {
   toast(`正在安装 ${name} …`, 'info');
   const d = await api('/tools/install', {method:'POST', body: JSON.stringify({tool: name})});
@@ -2754,19 +2780,29 @@ async function installTool(name) {
 
 /* ═══════════════════════ v3.11 智能体管理（命名智能体：侦察/分析/利用/报告 + 自定义） ═══════════════════════ */
 const AGENT_TOOLS = ['nmap','masscan','nikto','hydra','enum4linux','whatweb','gobuster','smbclient','nuclei','subfinder','ffuf','sqlmap','curl'];
+let agentTab = 'list';   // v3.13：list | orch | runs
 function pgAgents() {
   document.getElementById('mainArea').innerHTML = `
   <div class="page-header">
     <div><div class="page-title">智能体管理</div>
-    <div class="page-subtitle">命名智能体：侦察 / 分析 / 利用 / 报告 · 绑定模型与工具白名单 · 启停控制（AI 编排 supervisor 模式引用启用名册）</div></div>
+    <div class="page-subtitle">命名智能体 · 职责与工具白名单 · 编排中心（v3.13 参照 CyberStrikeAI 模式：智能体按职责自主执行并落库）</div></div>
     <div class="header-actions"><button class="btn btn-primary" onclick="showAgentForm()"><i class="ti ti-plus"></i>新建智能体</button></div>
   </div>
-  <div class="content" style="padding-bottom:40px"><div id="agentCards" class="card-list">加载中…</div></div>`;
-  loadAgents();
+  <div class="content" style="padding-bottom:40px">
+    <div class="tab-row">
+      <div class="tab${agentTab==='list'?' active':''}" onclick="agentTab='list';pgAgents()">🤖 智能体列表</div>
+      <div class="tab${agentTab==='orch'?' active':''}" onclick="agentTab='orch';pgAgents()">🧠 编排中心</div>
+      <div class="tab${agentTab==='runs'?' active':''}" onclick="agentTab='runs';pgAgents()">📜 执行记录</div>
+    </div>
+    <div id="agentPanel" style="padding-top:14px">加载中…</div>
+  </div>`;
+  if (agentTab==='orch') pgAgentOrch();
+  else if (agentTab==='runs') loadAgentRuns();
+  else loadAgents();
 }
 async function loadAgents() {
   const list = await api('/agents');
-  document.getElementById('agentCards').innerHTML = (list||[]).map(a=>`
+  document.getElementById('agentPanel').innerHTML = `<div class="card-list">${(list||[]).map(a=>`
     <div class="item-card">
       <div class="item-card-header">
         <span class="item-card-title">${a.enabled?'🟢':'⚪'} ${esc(a.name)}</span>
@@ -2776,18 +2812,109 @@ async function loadAgents() {
         </span>
       </div>
       <div style="font-size:11px;color:var(--text2);margin:4px 0 8px">${esc(a.role||'—')}${a.model?` · <span style="color:var(--accent)">${esc(a.model)}</span>`:''}</div>
-      <div style="font-size:10.5px;color:var(--text3);line-height:1.7;background:var(--bg0);border:1px solid var(--border);border-radius:5px;padding:7px 9px;margin-bottom:8px">${esc(a.prompt||'')}</div>
+      <div style="font-size:10.5px;color:var(--text3);line-height:1.7;background:var(--bg0);border:1px solid var(--border);border-radius:5px;padding:7px 9px;margin-bottom:8px;max-height:72px;overflow:hidden">${esc(a.prompt||'')}</div>
       <div class="item-card-meta">
         ${(a.tools&&a.tools.length)?a.tools.map(t=>`<span class="cve-tag">${esc(t)}</span>`).join(' '):'<span style="font-size:10px;color:var(--text3)">无工具（纯分析）</span>'}
         <div style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn btn-sm btn-primary" onclick="runAgent('${esc(a.id)}')" ${a.enabled?'':'disabled'}>▶ 运行</button>
           <button class="btn btn-sm btn-secondary" onclick="toggleAgent('${esc(a.id)}')">${a.enabled?'停用':'启用'}</button>
           <button class="btn btn-sm btn-secondary" onclick="showAgentForm('${esc(a.id)}')">编辑</button>
           ${!a.builtin?`<button class="btn btn-sm btn-danger" onclick="deleteAgent('${esc(a.id)}')">删除</button>`:''}
         </div>
       </div>
-    </div>`).join('');
+    </div>`).join('')}</div>`;
   const bt = document.getElementById('badgeAgents');
   if (bt) { const n=(list||[]).filter(a=>a.enabled).length; bt.textContent = n || ''; bt.style.display = n ? '' : 'none'; }
+}
+/* v3.13：单智能体运行——目标 + 该智能体职责/工具白名单（参照 CyberStrikeAI 自主执行模式） */
+async function runAgent(aid) {
+  openModal(`运行智能体 ${esc(aid)}`, `
+    <div class="form-group"><label class="form-label">目标 / 任务描述（该智能体按其职责与工具白名单自主执行）</label>
+      <textarea class="form-input" id="ragGoal" rows="3" placeholder="如：评估 192.168.10.0/24 的暴露面并给出风险结论"></textarea></div>
+    <div style="font-size:10px;color:var(--text3);margin-bottom:10px">执行过程调用真实扫描引擎工具；白名单外工具不可用；结果自动写入执行记录</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="doRunAgent('${esc(aid)}')">运行</button>
+    </div>`);
+}
+async function doRunAgent(aid) {
+  const goal = document.getElementById('ragGoal').value.trim();
+  if (!goal) { toast('目标不能为空','err'); return; }
+  closeModal(); toast(`智能体 ${aid} 执行中…`,'info',6000);
+  const d = await api(`/agents/${aid}/run`, {method:'POST', body: JSON.stringify({goal})});
+  if (!d) { toast('执行失败','err'); return; }
+  openModal(`智能体 ${esc(aid)} 执行结果`, `
+    <div style="font-size:11px;color:var(--text2);margin-bottom:8px">
+      状态：${d.success?'✅ 成功':'❌ '+(d.error||'失败')} · 工具调用 ${(d.tool_calls||[]).length} 次 · 迭代 ${d.iterations||'—'} 轮
+      ${(d.tools_whitelist||[]).length?`· 白名单：${d.tools_whitelist.map(esc).join('、')}`:''}</div>
+    ${(d.tool_calls||[]).length?`<div class="terminal" style="max-height:120px;overflow-y:auto;margin-bottom:8px">${d.tool_calls.map(c=>`<div class="t-line"><span class="t-tag run">[${esc(c.tool)}]</span><span class="t-msg">${esc((c.result||'').slice(0,120))}</span></div>`).join('')}</div>`:''}
+    <div class="ai-message" style="max-height:40vh;overflow-y:auto;white-space:pre-wrap">${esc(d.analysis||d.summary||'')}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
+      <button class="btn btn-primary" onclick="closeModal();agentTab='runs';pgAgents()">查看执行记录</button>
+    </div>`);
+  loadAgents();
+}
+/* v3.13：编排中心——选择智能体 + 模式 + 目标 */
+function pgAgentOrch() {
+  const MODES = {single:'单智能体',deep:'深度模式','plan-execute':'计划-执行',supervisor:'监督模式'};
+  document.getElementById('agentPanel').innerHTML = `<div style="max-width:720px">加载智能体名册…</div>`;
+  api('/agents').then(list=>{
+    const enabled=(list||[]).filter(a=>a.enabled);
+    document.getElementById('agentPanel').innerHTML = `
+    <div class="panel" style="max-width:760px"><div style="padding:16px">
+      <div class="form-group"><label class="form-label">编排目标</label>
+        <textarea class="form-input" id="orchGoal" rows="3" placeholder="如：对 192.168.10.0/24 开展完整安全评估并输出修复路线图"></textarea></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">编排模式</label>
+          <select class="form-select" id="orchMode">${Object.entries(MODES).map(([k,v])=>`<option value="${k}" ${k==='supervisor'?'selected':''}>${v}</option>`).join('')}</select></div>
+        <div class="form-group"><label class="form-label">参与智能体（监督模式按角色分工并行分析）</label>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:6px">
+          ${enabled.map(a=>`<label style="display:flex;align-items:center;gap:5px;font-size:11px;background:var(--bg2);border:1px solid var(--border);border-radius:5px;padding:4px 9px">
+            <input type="checkbox" class="orchAgent" value="${esc(a.id)}" checked> ${esc(a.name)}<span style="color:var(--text3)">（${esc(a.role||'—')}）</span></label>`).join('')}
+          </div></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button class="btn btn-primary" onclick="doOrch()">🚀 启动编排</button>
+      </div>
+    </div></div>`;
+  });
+}
+async function doOrch() {
+  const goal = document.getElementById('orchGoal').value.trim();
+  if (!goal) { toast('编排目标不能为空','err'); return; }
+  const agents = [...document.querySelectorAll('.orchAgent:checked')].map(c=>c.value);
+  if (!agents.length) { toast('请至少选择一个智能体','err'); return; }
+  const modeKey = document.getElementById('orchMode').value;
+  toast('编排执行中…','info',8000);
+  const d = await api('/agents/orchestrate', {method:'POST', body: JSON.stringify({goal, mode: modeKey, agents})});
+  if (!d) { toast('编排失败','err'); return; }
+  const parts = (d.parts||[]).map(p=>`<div style="margin-bottom:10px"><b style="font-size:12px">【${esc(p.expert)}】</b><div class="ai-message" style="white-space:pre-wrap;margin-top:4px">${esc(p.output)}</div></div>`).join('');
+  openModal('编排结果', `
+    <div style="font-size:11px;color:var(--text2);margin-bottom:8px">模式 ${esc(modeKey)} · 参与：${(d.agents||[]).map(esc).join('、')}</div>
+    <div style="max-height:46vh;overflow-y:auto">${parts}
+      ${d.summary?`<div style="margin-top:10px"><b style="font-size:12px">【监督汇总】</b><div class="ai-message" style="white-space:pre-wrap;margin-top:4px">${esc(d.summary)}</div></div>`:''}
+      ${d.analysis?`<div class="ai-message" style="white-space:pre-wrap">${esc(d.analysis)}</div>`:''}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <button class="btn btn-secondary" onclick="closeModal()">关闭</button>
+      <button class="btn btn-primary" onclick="closeModal();agentTab='runs';pgAgents()">查看执行记录</button>
+    </div>`);
+}
+async function loadAgentRuns() {
+  const runs = await api('/agents/runs');
+  const kindCn = {agent:'单智能体', orchestrate:'编排中心'};
+  document.getElementById('agentPanel').innerHTML = `
+  <div class="panel"><table class="data-table"><thead><tr><th>类型</th><th>智能体</th><th>目标</th><th>工具调用</th><th>状态</th><th>摘要</th><th>时间</th></tr></thead><tbody>
+  ${(runs||[]).map(r=>`<tr>
+    <td><span class="cve-tag">${kindCn[r.kind]||r.kind}</span></td>
+    <td style="font-weight:600">${esc(r.agent_name)}</td>
+    <td style="max-width:220px">${esc(r.goal)}</td>
+    <td>${r.tool_calls||0}</td>
+    <td><span class="sev-badge ${r.status==='success'?'sev-low':'sev-crit'}">${r.status==='success'?'成功':'失败'}</span></td>
+    <td style="max-width:280px;color:var(--text3);font-size:10.5px">${esc(r.summary)}</td>
+    <td style="font-size:10px;color:var(--text3)">${(r.created_at||'').slice(5,16).replace('T',' ')}</td>
+  </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:24px">暂无执行记录——在「智能体列表」运行智能体或使用「编排中心」</td></tr>'}
+  </tbody></table></div>`;
 }
 async function showAgentForm(aid) {
   let a = null;
