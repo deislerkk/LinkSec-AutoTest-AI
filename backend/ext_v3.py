@@ -108,16 +108,17 @@ def register(app, G):
 
     # ── RBAC ────────────────────────────────────────────────────────────────
     rbac = rbac_mod.RBAC(users, roles)
-    settings = scan_engine.get_settings()
-    settings.setdefault('auth_enabled', True)
-    settings.setdefault('approval_mode', False)
-    settings.setdefault('approval_admin_bypass', False)
-    settings.setdefault('ai_mode', 'single')
-    # v3.9：LLM 供应商配置（mock / anthropic / glm / deepseek / kimi / openai_compatible）
-    settings.setdefault('llm_provider', '')
-    settings.setdefault('llm_model', '')
-    settings.setdefault('llm_api_key', '')
-    settings.setdefault('llm_base_url', '')
+    # 注意：get_settings() 返回副本，默认值必须写回真实 _settings（否则不生效）
+    _s = scan_engine._settings
+    for _k, _v in {
+        'auth_enabled': True, 'approval_mode': False, 'approval_admin_bypass': False,
+        'ai_mode': 'single',
+        # v3.9：LLM 供应商配置（mock / anthropic / glm / deepseek / kimi / openai_compatible）
+        'llm_provider': '', 'llm_model': '', 'llm_api_key': '', 'llm_base_url': '',
+        # v3.10：功能收敛开关（C2/WebShell 默认隐藏，前端不展示入口）
+        'c2_enabled': False, 'webshell_enabled': False,
+    }.items():
+        _s.setdefault(_k, _v)
 
     def auth_enabled():
         return bool(scan_engine.get_settings().get('auth_enabled', True))
@@ -741,6 +742,7 @@ def register(app, G):
                                     gen.get('model', 'unknown'),
                                     u.get('prompt_tokens', 0), u.get('completion_tokens', 0),
                                     note=f'导出格式 {fmt}')
+        title = f'LinkSec·AutoTest AI 渗透测试报告 — {s.get("target", "")}'
         if fmt == 'html':
             import html as _html
             body = ('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -749,8 +751,47 @@ def register(app, G):
                     f'<body><pre>{_html.escape(report)}</pre></body></html>')
             return Response(body, mimetype='text/html', headers={
                 'Content-Disposition': f'attachment; filename=report_{scan_id}.html'})
+        if fmt == 'docx':
+            # v3.10：Word 导出（python-docx）
+            from report_export import to_docx
+            try:
+                data = to_docx(report, title)
+            except Exception as e:
+                print(f'[report] docx 生成失败：{e}')
+                return jsonify({'error': 'Word 生成失败，请检查服务器依赖'}), 500
+            return Response(data, mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document', headers={
+                'Content-Disposition': f'attachment; filename=report_{scan_id}.docx'})
+        if fmt == 'pdf':
+            # v3.10：PDF 导出（reportlab）
+            from report_export import to_pdf
+            try:
+                data = to_pdf(report, title)
+            except Exception as e:
+                print(f'[report] pdf 生成失败：{e}')
+                return jsonify({'error': 'PDF 生成失败，请检查服务器依赖'}), 500
+            return Response(data, mimetype='application/pdf', headers={
+                'Content-Disposition': f'attachment; filename=report_{scan_id}.pdf'})
         return Response(report, mimetype='text/markdown', headers={
             'Content-Disposition': f'attachment; filename=report_{scan_id}.md'})
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # 报告预览（v3.10）
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    @app.route('/api/ai/report/<scan_id>/preview', methods=['GET'])
+    def preview_report(scan_id):
+        s = scan_engine.get_scan(scan_id)
+        if not s:
+            return jsonify({'error': '扫描不存在'}), 404
+        report = ai_analyst.generate_report(s).get('report', '')
+        # 简单的 markdown → 结构化预览（前端渲染）
+        from report_export import md_to_blocks
+        return jsonify({
+            'scan_id': scan_id,
+            'target': s.get('target', ''),
+            'risk_score': s.get('risk_score', 0),
+            'blocks': md_to_blocks(report),
+            'raw': report,
+        })
 
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # 存储信息
@@ -758,6 +799,49 @@ def register(app, G):
     @app.route('/api/storage/info', methods=['GET'])
     def storage_info():
         return jsonify({'db_path': storage.path, 'stores': sorted(storage._stores.keys())})
+
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    # 工具巡检中心（v3.10：自动检测缺失工具并修复/下载）
+    # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    @app.route('/api/tools/status', methods=['GET'])
+    def tools_status():
+        import tools_center
+        results = tools_center.scan_all()
+        return jsonify({
+            'total': len(results),
+            'available': sum(1 for r in results if r['available']),
+            'missing': [r for r in results if not r['available']],
+            'tools': results,
+        })
+
+    @app.route('/api/tools/check', methods=['POST'])
+    def tools_check():
+        import tools_center
+        results = tools_center.scan_all()
+        _audit('tool_check', f'工具巡检：{sum(1 for r in results if r["available"])}/{len(results)} 可用')
+        return jsonify({
+            'total': len(results),
+            'available': sum(1 for r in results if r['available']),
+            'missing': [r for r in results if not r['available']],
+            'tools': results,
+        })
+
+    @app.route('/api/tools/install', methods=['POST'])
+    def tools_install():
+        import tools_center
+        d = request.get_json(silent=True) or {}
+        tool = d.get('tool', '').strip()
+        if tool not in tools_center.TOOL_DEFS:
+            return jsonify({'error': '未知工具'}), 400
+        ok, msg = tools_center.try_install(tool)
+        _audit('tool_install', f'工具安装 {tool}：{"成功" if ok else "失败/未执行"} — {msg[:80]}')
+        return jsonify({'tool': tool, 'ok': ok, 'message': msg,
+                        'install_cmd': tools_center.install_cmd(tool)})
+
+    @app.route('/api/tools/install-cmd', methods=['GET'])
+    def tools_install_cmd():
+        import tools_center
+        return jsonify({t: tools_center.install_cmd(t) for t in tools_center.TOOL_DEFS})
 
     storage.start_autosave(interval=10)
     storage.save()

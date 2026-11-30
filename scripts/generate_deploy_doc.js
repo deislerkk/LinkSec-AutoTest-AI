@@ -137,9 +137,9 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.9.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.10.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-03", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
 children.push(pageBreak());
 
@@ -161,6 +161,7 @@ const toc = [
   ["附录 H", "v3.7 安全加固（审计整改）"],
   ["附录 I", "Ubuntu 测试版（v3.8.0-beta.1）"],
   ["附录 J", "v3.9 多供应商与交付管线"],
+  ["附录 K", "报告导出与工具巡检（v3.10）"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -188,7 +189,7 @@ children.push(table(
   [2600, 3200, 3200]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v3.9.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v3.10.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -572,6 +573,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v3.10.0", "后端+前端+工具链", "报告预览/下载（Markdown/HTML/Word/PDF）；C2/WebShell 收敛隐藏；渗透工具自动巡检（一级目录）"],
     ["2026-11-30", "v3.9.0", "后端+前端+工具链", "LLM 多供应商（GLM/DeepSeek/Kimi/千问/OpenAI/Claude）；settings 持久化+interrupted 标记；make release 管线；Postgres 迁移设计"],
     ["2026-11-23", "v3.8.0-beta.1", "前端+Ubuntu部署", "测试版大字体 UI；Ubuntu Docker/systemd 双部署；18080/15000 与稳定版 80/5000 同机共存"],
     ["2026-11-20", "v3.7.0", "后端+前端+部署", "安全加固：XSS 转义/SSRF 防护/命令拦截/CORS 收紧/改密吊销/依赖升级/TLS 示例"],
@@ -891,6 +893,49 @@ children.push(table(
     ["系统设置保存后即时生效 + 重启恢复", "通过"],
     ["重启后 running 任务 → interrupted + 审计", "通过"],
     ["无 Key mock 回退", "通过"],
+    ["前端 JS 语法", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 K：报告导出与工具巡检（v3.10） =====
+children.push(h1("附录 K　报告导出与工具巡检（v3.10）"));
+children.push(h2("K.1　项目管理：报告预览与下载"));
+children.push(p("项目管理模块新增报告预览与多格式下载能力，报告不再局限于 Markdown："));
+children.push(table(
+  ["格式", "实现", "说明"],
+  [
+    ["Markdown (.md)", "原文直出", "默认格式，附 Content-Disposition 文件名"],
+    ["HTML (.html)", "轻量渲染", "适合浏览器内审阅/转发"],
+    ["Word (.docx)", "python-docx", "结构化标题/列表/加粗，适合正式提交"],
+    ["PDF (.pdf)", "reportlab", "纯 Python 生成，A4 版式，无系统依赖"],
+  ],
+  [2000, 2400, 4600]
+));
+children.push(bullet("接口：GET /api/projects/<pid>/report/preview 返回结构化内容块；GET /api/projects/<pid>/report/download?format=md|html|docx|pdf 下载指定格式。"));
+children.push(bullet("前端项目详情页提供「报告预览 / 下载」操作按钮，可一次生成全套四种格式。"));
+children.push(bullet("导出模块位于 backend/report_export.py，新增依赖 python-docx==1.1.2、reportlab==4.2.5。"));
+children.push(h2("K.2　C2 / WebShell 功能收敛（新版本隐藏）"));
+children.push(bullet("默认关闭：c2_enabled=False、webshell_enabled=False，前端侧边栏不再展示对应入口，后端路由返回「功能已禁用」。"));
+children.push(bullet("系统设置页保留管理员开关（C2/WebShell 开关），确有业务需要时由管理员显式启用。"));
+children.push(bullet("v3.10 修复了 settings 默认值写入副本不生效的缺陷（默认值改为直接写入真实设置字典），开关状态持久化到 SQLite。"));
+children.push(h2("K.3　渗透测试工具自动巡检（一级目录）"));
+children.push(p("左侧导航新增「工具巡检」一级分组，与分析报告、系统等平级："));
+children.push(bullet("backend/tools_center.py 内置 13 种工具定义：nmap、masscan、nikto、hydra、enum4linux、whatweb、gobuster、smbclient、nuclei、subfinder、ffuf、sqlmap、curl。"));
+children.push(bullet("GET /api/tools/status 巡检各工具安装状态（which 探测），汇总缺失清单并生成修复命令。"));
+children.push(bullet("POST /api/tools/install 以 root 身份自动安装缺失工具（apt/pip）；非 root 运行则返回手工安装命令。"));
+children.push(bullet("前端工具巡检页显示各工具健康度徽标与「一键修复」按钮，全部就绪时展示绿色状态。"));
+children.push(h2("K.4　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["报告预览（21 个内容块）", "通过"],
+    ["报告导出 docx / pdf / md / html 四种格式", "全部 HTTP 200，文件有效（docx 为合法 OOXML）"],
+    ["工具巡检 13 项定义 + 状态探测", "通过（沙箱内 curl 就绪、其余缺失并给出安装命令）"],
+    ["root 安装命令 / 非 root 手工命令", "正确"],
+    ["c2_enabled / webshell_enabled 默认值", "修复后返回 False（此前为 None）"],
     ["前端 JS 语法", "通过"],
   ],
   [4400, 4600]

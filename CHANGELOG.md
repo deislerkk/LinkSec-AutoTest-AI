@@ -19,6 +19,17 @@
 
 ## 迭代记录
 
+### v3.10.0（2026-11-30）· 完整迭代 🚀
+
+- 变更范围：后端 + 前端 + 工具链
+- 内容：
+  1. **报告预览与下载（项目管理模块）**：新增 `backend/report_export.py`——报告支持 Markdown / HTML / Word(.docx) / PDF 四种格式导出；`GET /api/projects/<pid>/report/preview` 结构化预览（21 个内容块），`GET /api/projects/<pid>/report/download?format=md|html|docx|pdf` 下载；Word 用 python-docx、PDF 用 reportlab（纯 Python，无系统依赖）；项目页新增「报告预览 / 下载」操作，可一次生成全套格式
+  2. **收敛 C2 与 WebShell（新版本隐藏）**：默认 `c2_enabled=False`、`webshell_enabled=False`；前端侧边栏不再展示 C2/WebShell 入口，后端相应路由返回功能已禁用；系统设置页保留管理员开关，按需显式启用；修复 settings 默认值写入副本不生效的缺陷（改为直接写入真实 `_settings`）
+  3. **渗透测试工具自动巡检（一级目录）**：新增 `backend/tools_center.py`——内置 13 种工具定义（nmap/masscan/nikto/hydra/enum4linux/whatweb/gobuster/smbclient/nuclei/subfinder/ffuf/sqlmap/curl）；`GET /api/tools/status` 巡检安装状态并生成缺失修复命令；`POST /api/tools/install` 以 root 执行自动安装、非 root 返回手工命令；前端左侧新增「工具巡检」一级分组（与分析报告、系统平级），显示工具健康度徽标、一键修复
+  4. **依赖更新**：requirements.txt 新增 `python-docx==1.1.2`、`reportlab==4.2.5`
+- 实测：沙箱验证报告预览 21 块、docx/pdf/md/html 四种导出均有效；13 工具巡检、安装命令正确、非 root 返回手工命令；c2_enabled/webshell_enabled 修复后返回 False；前端 JS 语法通过
+- 交付物：`LinkSec_AutoTest_AI_v3.10.0.zip`、`LinkSec_AutoTest_AI_v3.10.0-UI1_功能演示demo.html`、部署手册（附录 K：报告导出与工具巡检）
+
 ### v3.9.0（2026-11-30）· 完整迭代 🚀
 
 - 变更范围：后端 + 前端 + 工具链（基座补课）

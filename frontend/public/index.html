@@ -288,7 +288,7 @@ body{font-size:15px;line-height:1.62}
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.9.0</div>
+    <div class="logo-badge">v3.10.0</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -313,9 +313,14 @@ body{font-size:15px;line-height:1.62}
     <div class="sidebar-divider"></div>
     <div class="sidebar-section">
       <div class="sidebar-label">渗透工具</div>
-      <div class="nav-item" onclick="nav('c2',this)"><i class="ti ti-satellite ni"></i>C2 框架<span class="nav-badge nb-orange" id="badgeC2">0</span></div>
-      <div class="nav-item" onclick="nav('webshells',this)"><i class="ti ti-terminal-2 ni"></i>WebShell<span class="nav-badge nb-green" id="badgeWS">0</span></div>
+      <div class="nav-item" id="navC2" style="display:none" onclick="nav('c2',this)"><i class="ti ti-satellite ni"></i>C2 框架<span class="nav-badge nb-orange" id="badgeC2">0</span></div>
+      <div class="nav-item" id="navWS" style="display:none" onclick="nav('webshells',this)"><i class="ti ti-terminal-2 ni"></i>WebShell<span class="nav-badge nb-green" id="badgeWS">0</span></div>
       <div class="nav-item" onclick="nav('terminal',this)"><i class="ti ti-terminal ni"></i>终端</div>
+    </div>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">工具巡检</div>
+      <div class="nav-item" onclick="nav('tools',this)"><i class="ti ti-tool ni"></i>工具巡检<span class="nav-badge nb-orange" id="badgeTools">0</span></div>
     </div>
     <div class="sidebar-divider"></div>
     <div class="sidebar-section">
@@ -688,6 +693,24 @@ async function refresh() {
   if(auditResp) ST.audit=auditResp.data||[];
   if(notifs)    ST.notifications=notifs;
   if(compStats) ST.compStats=compStats;
+  // v3.10：功能收敛（C2/WebShell 默认隐藏）+ 工具巡检缺口计数
+  const settings = await api('/settings');
+  if (settings) {
+    ST.settings = settings;
+    const nc2 = document.getElementById('navC2');
+    if (nc2) nc2.style.display = settings.c2_enabled ? '' : 'none';
+    const nws = document.getElementById('navWS');
+    if (nws) nws.style.display = settings.webshell_enabled ? '' : 'none';
+  }
+  try {
+    const ts = await api('/tools/status');
+    if (ts) {
+      ST.tools = ts.tools || [];
+      const missing = ts.missing || [];
+      const bt = document.getElementById('badgeTools');
+      if (bt) { bt.textContent = missing.length || ''; bt.style.display = missing.length ? '' : 'none'; }
+    }
+  } catch(e) {}
 
   const bs=ST.dashboard.by_severity||{};
   const running=(ST.scans||[]).filter(s=>s.status==='running').length;
@@ -725,7 +748,7 @@ function render() {
     chains:pgChains,c2:pgC2,webshells:pgWebshells,terminal:pgTerminal,
     knowledge:pgKnowledge,skills:pgSkills,tasks:pgTasks,ai:pgAI,
     audit:pgAudit,history:pgHistory,notifications:pgNotifications,settings:pgSettings,
-    assets:pgAssets,bots:pgBots,approvals:pgApprovals,users:pgUsers,tokens:pgTokens,components:pgComponents};
+    assets:pgAssets,bots:pgBots,approvals:pgApprovals,users:pgUsers,tokens:pgTokens,components:pgComponents,tools:pgTools};
   (pages[ST.page]||pgDashboard)();
 }
 
@@ -848,6 +871,7 @@ function pgProjects() {
         <span><i class="ti ti-bug" style="font-size:11px"></i> ${(p.vuln_ids||[]).length} 个漏洞</span>
         <span><i class="ti ti-calendar" style="font-size:11px"></i> ${p.created_at?.slice(0,10)||'—'}</span>
         <div style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();openProjectReport('${p.id}')"><i class="ti ti-file-report"></i>报告</button>
           <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();editProject('${p.id}')">编辑</button>
           <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteProject('${p.id}')">删除</button>
         </div>
@@ -1892,6 +1916,14 @@ function pgSettings() {
           <button class="btn btn-sm btn-primary" id="btnAdminBypass" onclick="toggleGov('approval_admin_bypass')">加载中…</button>
         </div>
         <div class="item-card" style="flex:1;min-width:220px">
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px">C2 / WebShell 入口（v3.10 收敛）</div>
+          <div style="font-size:10px;color:var(--text3);margin-bottom:8px">默认隐藏；需要时在此开启对应侧边栏入口</div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sm" id="btnC2" onclick="toggleGov('c2_enabled')">加载中…</button>
+            <button class="btn btn-sm" id="btnWS" onclick="toggleGov('webshell_enabled')">加载中…</button>
+          </div>
+        </div>
+        <div class="item-card" style="flex:1;min-width:220px">
           <div style="font-weight:700;font-size:12px;margin-bottom:6px">SQLite 持久化</div>
           <div style="font-size:10px;color:var(--text3);margin-bottom:8px" id="storageInfo">加载中…</div>
           <button class="btn btn-sm btn-secondary" onclick="api('/storage/info').then(d=>{toast(JSON.stringify(d),'info',5000)})">查看路径</button>
@@ -1901,7 +1933,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.9.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.10.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -1933,6 +1965,8 @@ async function loadGovSettings() {
   const ba = document.getElementById('btnAuth'); if (ba) ba.textContent = on(s.auth_enabled);
   const bp = document.getElementById('btnApproval'); if (bp) bp.textContent = on(s.approval_mode);
   const ab = document.getElementById('btnAdminBypass'); if (ab) ab.textContent = on(s.approval_admin_bypass);
+  const bc2 = document.getElementById('btnC2'); if (bc2) bc2.textContent = 'C2：' + on(s.c2_enabled);
+  const bws = document.getElementById('btnWS'); if (bws) bws.textContent = 'WebShell：' + on(s.webshell_enabled);
   const si = document.getElementById('storageInfo');
   const st = await api('/storage/info');
   if (si && st) si.innerHTML = `DB：<code style="color:var(--accent);font-size:9px">${st.db_path}</code>`;
@@ -2537,6 +2571,93 @@ async function extractComponents() {
   if (!d) { toast('提取失败','err'); return; }
   toast(`从扫描 ${scan.id} 提取：新增 ${d.created}，更新 ${d.updated}`,'ok');
   loadComponents();
+}
+
+/* ═══════════════════════ v3.10 报告预览/下载 + 工具巡检 ═══════════ */
+
+/* ── 项目报告：预览 + 多格式下载（Word/PDF/Markdown/HTML）── */
+async function openProjectReport(pid) {
+  const p = ST.projects.find(x => x.id === pid);
+  if (!p) return;
+  const scanId = (p.scan_ids && p.scan_ids.length) ? p.scan_ids[p.scan_ids.length - 1]
+    : (ST.scans.find(s => s.status === 'completed') || {}).id;
+  if (!scanId) { toast('暂无可用扫描任务生成报告','err'); return; }
+  openModal(`报告 — ${p.name}`, `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px" id="reportDl">
+      <span style="font-size:11px;color:var(--text3);align-self:center">下载：</span>
+      ${[['docx','📄 Word'],['pdf','📕 PDF'],['markdown','📝 Markdown'],['html','🌐 HTML']].map(([f,cn])=>`
+        <button class="btn btn-sm btn-secondary" onclick="downloadReport('${scanId}','${f}')">${cn}</button>`).join('')}
+      <span style="font-size:10px;color:var(--text3);align-self:center">扫描 ${scanId}</span>
+    </div>
+    <div class="ai-message" id="reportPreview" style="min-height:220px;max-height:46vh;overflow-y:auto;text-align:left">加载中…</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" onclick="closeModal()">关闭</button></div>`);
+  const d = await api(`/ai/report/${scanId}/preview`);
+  const box = document.getElementById('reportPreview');
+  if (!d || !d.blocks) { if (box) box.textContent = '预览加载失败'; return; }
+  const esc = window.esc || (s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])));
+  box.innerHTML = d.blocks.map(b => {
+    const t = esc(b[1]);
+    if (b[0] === 'h1') return `<div style="font-size:16px;font-weight:800;margin:8px 0 4px;color:var(--text1)">${t}</div>`;
+    if (b[0] === 'h2') return `<div style="font-size:14px;font-weight:700;margin:8px 0 4px;color:var(--accent)">${t}</div>`;
+    if (b[0] === 'h3') return `<div style="font-size:13px;font-weight:700;margin:6px 0 3px">${t}</div>`;
+    if (b[0] === 'bullet') return `<div style="padding-left:12px;margin:2px 0">• ${t}</div>`;
+    if (b[0] === 'hr') return '<div style="border-top:1px solid var(--border);margin:8px 0"></div>';
+    return `<div style="margin:3px 0">${t}</div>`;
+  }).join('');
+}
+function downloadReport(scanId, fmt) {
+  window.open(`${API}/ai/report/${scanId}/export?format=${fmt}&token=${encodeURIComponent(AUTH_TOKEN)}`);
+  toast('已发起下载','ok');
+}
+
+/* ── 工具巡检（一级模块：检测缺失工具 → 修复/下载）── */
+async function pgTools() {
+  document.getElementById('mainArea').innerHTML = `
+  <div class="page-header"><div><div class="page-title">工具巡检</div><div class="page-subtitle">渗透测试工具链健康检查 · 缺失工具一键修复 / 下载</div></div>
+    <div class="header-actions"><button class="btn btn-primary" onclick="pgTools()"><i class="ti ti-refresh"></i>立即巡检</button></div>
+  </div>
+  <div class="content" style="padding-bottom:40px">
+    <div class="stat-grid" id="toolStats"></div>
+    <div class="panel"><table class="data-table"><thead><tr><th>工具</th><th>用途</th><th>状态</th><th>版本</th><th>修复 / 下载</th></tr></thead><tbody id="toolRows"></tbody></table></div>
+  </div>`;
+  const d = await api('/tools/status');
+  const tools = d?.tools || [];
+  const missing = d?.missing || [];
+  document.getElementById('toolStats').innerHTML = `
+    <div class="stat-card sc-teal"><div class="stat-label">工具总数</div><div class="stat-value" style="color:var(--accent)">${d?.total || 0}</div><div class="stat-sub">纳入巡检</div></div>
+    <div class="stat-card sc-blue"><div class="stat-label">可用</div><div class="stat-value" style="color:var(--success)">${d?.available || 0}</div><div class="stat-sub">已就绪</div></div>
+    <div class="stat-card sc-red"><div class="stat-label">缺失</div><div class="stat-value" style="color:var(--danger)">${missing.length}</div><div class="stat-sub">需修复 / 下载</div></div>
+    <div class="stat-card sc-orange"><div class="stat-label">健康度</div><div class="stat-value" style="color:var(--warn)">${d?.total ? Math.round(d.available / d.total * 100) : 0}%</div><div class="stat-sub">可用占比</div></div>
+    <div class="stat-card sc-purple"><div class="stat-label">巡检范围</div><div class="stat-value" style="font-size:15px;color:var(--accent4)">Kali 工具链</div><div class="stat-sub">nmap/nuclei/hydra…</div></div>`;
+  document.getElementById('toolRows').innerHTML = tools.map(t => `
+    <tr>
+      <td><span class="vuln-name">${esc(t.title || t.name)}</span><br><span class="cve-tag">${esc(t.name)}</span></td>
+      <td style="max-width:260px">${esc(t.desc || '')}</td>
+      <td><span class="sev-badge ${t.available ? 'sev-low' : 'sev-crit'}">${t.available ? '● 可用' : '● 缺失'}</span></td>
+      <td style="color:var(--text3);font-size:10.5px">${esc(t.version || '—')}</td>
+      <td>${t.available ? '—' : `<button class="btn btn-sm btn-primary" onclick="installTool('${esc(t.name)}')">修复 / 下载</button>`}</td>
+    </tr>`).join('');
+  const bt = document.getElementById('badgeTools');
+  if (bt) { bt.textContent = missing.length || ''; bt.style.display = missing.length ? '' : 'none'; }
+}
+async function installTool(name) {
+  toast(`正在安装 ${name} …`, 'info');
+  const d = await api('/tools/install', {method:'POST', body: JSON.stringify({tool: name})});
+  if (!d) { toast('安装请求失败','err'); return; }
+  if (d.ok) toast(`${name} 已安装`, 'ok');
+  else {
+    toast(d.message || '安装失败', 'warn', 5000);
+    if (d.install_cmd) {
+      openModal(`手动安装 ${name}`, `
+        <div style="font-size:11px;color:var(--text2);margin-bottom:8px">服务器未能自动安装（通常需要 root 权限），请在服务器上执行：</div>
+        <div class="terminal" style="min-height:60px">${esc(d.install_cmd)}</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+          <button class="btn btn-primary" onclick="navigator.clipboard?.writeText('${esc(d.install_cmd).replace(/'/g, "\\'")}');toast('命令已复制','ok')">复制命令</button>
+          <button class="btn" onclick="closeModal()">关闭</button>
+        </div>`);
+    }
+  }
+  pgTools();
 }
 
 /* ═══════════════════════════ 初始化 ════════════════════════════════════════ */
