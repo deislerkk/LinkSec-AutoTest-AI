@@ -9,6 +9,7 @@ LinkSec·AutoTest AI — 平台 RBAC
     viewer   — 只读（所有 GET）
 """
 import hashlib
+import re
 import secrets
 import time
 from functools import wraps
@@ -26,6 +27,16 @@ ROLE_PERMS = {
     'viewer': set(),
 }
 ROLE_NAMES = {'admin': '管理员', 'operator': '操作员', 'viewer': '观察员'}
+# v3.11：权限目录（自定义角色的可选权限集合，GET /api/roles/catalog 暴露给前端）
+PERM_CATALOG = {
+    'scan:write': '扫描任务', 'vuln:write': '漏洞管理', 'asset:write': '资产管理',
+    'chain:write': '攻击链', 'project:write': '项目管理', 'report:write': '报告/AI 分析',
+    'c2:write': 'C2 框架', 'webshell:write': 'WebShell', 'terminal:write': '终端',
+    'knowledge:write': '知识库', 'skill:write': '技能包', 'task:write': '任务管理',
+    'bot:write': '机器人/通知', 'approval:write': '审批中心',
+    'users:write': '用户管理', 'roles:write': '角色管理', 'agent:write': '智能体管理',
+    'settings:write': '系统设置',
+}
 # 与「角色」同名的资源写权限（viewer 全部只读）
 RESOURCE_WRITE = {
     'projects': 'project:write', 'scans': 'scan:write', 'vulnerabilities': 'vuln:write',
@@ -80,7 +91,8 @@ class RBAC:
 
     def ensure_roles(self):
         for r, name in ROLE_NAMES.items():
-            self.roles.setdefault(r, {'id': r, 'name': name, 'perms': sorted(ROLE_PERMS[r])})
+            self.roles.setdefault(r, {'id': r, 'name': name,
+                                      'perms': sorted(ROLE_PERMS[r]), 'builtin': True})
         if not self.users:
             self.users['admin'] = self._mk_user('admin', 'admin123', 'admin', '系统管理员')
             self.users['admin']['must_change_password'] = True
@@ -90,7 +102,8 @@ class RBAC:
         now = time.strftime('%Y-%m-%dT%H:%M:%S')
         return {
             'id': username, 'username': username, 'name': name or username,
-            'role': role if role in ROLE_NAMES else 'viewer',
+            # v3.11：允许自定义角色（存在即有效；未知角色回退 viewer）
+            'role': role if role in self.roles else 'viewer',
             'pwd': _make_pwd_hash(password),
             'must_change_password': True,
             'status': 'active', 'created_at': now, 'last_login': None,
@@ -173,6 +186,53 @@ class RBAC:
             return False, '不能删除自己'
         u = self.users.pop(username, None)
         return u is not None, None
+
+    # ── 角色管理（v3.11：自定义角色 + 权限组合）────────────────────────────
+    @staticmethod
+    def _valid_role_id(rid):
+        rid = (rid or '').strip().lower()
+        return rid if re.match(r'^[a-z0-9_-]{2,32}$', rid) else None
+
+    def create_role(self, rid, name, perms):
+        rid = self._valid_role_id(rid)
+        if not rid:
+            return None, '角色 ID 需为 2-32 位小写字母/数字/下划线/连字符'
+        if rid in self.roles:
+            return None, '角色已存在'
+        if rid in ROLE_NAMES:
+            return None, '内置角色不可覆盖'
+        bad = [p for p in perms if p not in PERM_CATALOG]
+        if bad:
+            return None, f'未知权限：{", ".join(bad)}'
+        r = {'id': rid, 'name': (name or rid).strip()[:32] or rid,
+             'perms': sorted(set(perms)), 'builtin': False,
+             'created_at': time.strftime('%Y-%m-%dT%H:%M:%S')}
+        self.roles[rid] = r
+        return r, None
+
+    def update_role(self, rid, name=None, perms=None):
+        if rid in ROLE_NAMES:
+            return None, '内置角色不可修改'
+        r = self.roles.get(rid)
+        if not r:
+            return None, '角色不存在'
+        if perms is not None:
+            bad = [p for p in perms if p not in PERM_CATALOG]
+            if bad:
+                return None, f'未知权限：{", ".join(bad)}'
+            r['perms'] = sorted(set(perms))
+        if name is not None:
+            r['name'] = (name or '').strip()[:32] or r['name']
+        r['updated_at'] = time.strftime('%Y-%m-%dT%H:%M:%S')
+        return r, None
+
+    def delete_role(self, rid):
+        if rid in ROLE_NAMES:
+            return None, '内置角色不可删除'
+        if any(u.get('role') == rid for u in self.users.values()):
+            return None, '仍有用户使用该角色，请先迁移用户'
+        r = self.roles.pop(rid, None)
+        return (r, None) if r is not None else (None, '角色不存在')
 
 
 def extract_token():

@@ -72,10 +72,22 @@ class AIAnalyst:
         self._settings_getter = None
         self._provider_obj = None
         self._provider_cfg = None
+        self._agents_getter = None
 
     def bind_settings(self, getter):
         """绑定系统设置读取器，使 /api/settings 的 llm_* 配置即时生效。"""
         self._settings_getter = getter
+
+    def bind_agents(self, getter):
+        """v3.11：绑定智能体名册 getter（AgentCenter.roster，仅启用中的智能体）。"""
+        self._agents_getter = getter
+
+    def _roster(self):
+        try:
+            roster = self._agents_getter() if self._agents_getter else []
+            return [a for a in roster if a.get('enabled')]
+        except Exception:
+            return []
 
     def _provider(self):
         """按当前配置懒构建 Provider；配置未变则复用；mock/无 Key 返回 None。"""
@@ -120,11 +132,16 @@ class AIAnalyst:
         mode = mode or 'single'
         if mode not in ('single', 'deep', 'plan-execute', 'supervisor'):
             mode = 'single'
+        roster = self._roster()
         if self._provider():
-            return self._real_orchestrate(goal, mode)
-        return self._mock_orchestrate(goal, mode)
+            result = self._real_orchestrate(goal, mode, roster)
+        else:
+            result = self._mock_orchestrate(goal, mode, roster)
+        # v3.11：结果附带启用的智能体名册，前端展示编排参与方
+        result['agents'] = [a.get('name', '') for a in roster]
+        return result
 
-    def _real_orchestrate(self, goal: str, mode: str) -> dict:
+    def _real_orchestrate(self, goal: str, mode: str, roster: list = None) -> dict:
         usage_log = []
         provider = self._provider()
 
@@ -152,7 +169,11 @@ class AIAnalyst:
             result['steps'] = [{'stage': s, 'result': call(f'执行阶段：{s}\n总体目标：{goal}')}
                                for s in stages]
         else:  # supervisor
-            experts = ['外网攻击面分析', 'Web 应用安全', '内网横向移动', '修复与加固']
+            # v3.11：优先用启用中的命名智能体作为专家视角，无则回退内置专家
+            if roster:
+                experts = [f"{a.get('name')}（{a.get('role') or '专家'}）" for a in roster[:6]]
+            else:
+                experts = ['外网攻击面分析', 'Web 应用安全', '内网横向移动', '修复与加固']
             parts = [{'expert': e, 'output': call(f'你作为{e}专家，分析目标：{goal}')}
                      for e in experts]
             summary = call('请汇总以下多位专家分析，形成统一结论：\n\n'
@@ -166,7 +187,7 @@ class AIAnalyst:
                            'calls': len(usage_log)}
         return result
 
-    def _mock_orchestrate(self, goal: str, mode: str) -> dict:
+    def _mock_orchestrate(self, goal: str, mode: str, roster: list = None) -> dict:
         result = {'success': True, 'mode': mode, 'goal': goal,
                   'model': 'mock (配置 ANTHROPIC_API_KEY 启用真实 AI)',
                   'timestamp': datetime.now().isoformat()}
@@ -187,7 +208,15 @@ class AIAnalyst:
                 for s in result['plan']
             ]
         else:  # supervisor
-            result['parts'] = [
+            # v3.11：优先用启用中的命名智能体作为专家视角
+            if roster:
+                parts = [{'expert': f"{a.get('name')}（{a.get('role') or '专家'}）",
+                          'output': self._mock_analyze(
+                              f'你作为{a.get("name")}（{a.get("role")}）分析目标 {goal}',
+                              {}).get('analysis', '').split('\n\n')[0]}
+                         for a in roster[:4]]
+            else:
+                parts = [
                 {'expert': '外网攻击面分析',
                  'output': f'对 {goal} 的外网暴露面分析：建议优先排查 VPN 网关与边界设备的已知 CVE，'
                            '结合资产测绘确认暴露端口收敛情况。'},
@@ -200,8 +229,9 @@ class AIAnalyst:
                 {'expert': '修复与加固',
                  'output': '按 CVSS 与业务影响排序修复：P0 立即打补丁/下线，P1 一周内修复，'
                           'P2 纳入下月维护窗口；同步部署微隔离策略。'},
-            ]
-            result['summary'] = ('**监督汇总**\n\n综合四位专家意见：目标存在边界设备与内网双高风险面，'
+                ]
+            result['parts'] = parts
+            result['summary'] = ('**监督汇总**\n\n综合专家意见：目标存在边界设备与内网双高风险面，'
                                  '建议优先处置 VPN/边界 CVE 与 SMB 类漏洞，按 P0/P1/P2 分级推进修复，'
                                  '并通过微隔离切断横向移动路径。')
         # 估算用量：输入 = goal，输出 = 各结果文本之和

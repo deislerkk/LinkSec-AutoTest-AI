@@ -27,6 +27,7 @@ import approvals as approvals_mod
 import bots as bots_mod
 import token_usage as token_mod
 import components as comp_mod
+import agents as agents_mod
 
 # 高危操作（需审批）：method + 正则路径 → 展示名
 HIGH_RISK_RULES = (
@@ -85,6 +86,12 @@ def register(app, G):
     storage.register('assets', _assets)
     storage.register('approvals', _approvals)
     storage.register('bot_channels', _bot_channels)
+    # v3.11：智能体中心（命名智能体：侦察/分析/利用/报告 + 自定义）
+    _agents_store = {}
+    storage.register('agents', _agents_store)
+    agent_center = agents_mod.AgentCenter(_agents_store)
+    # AI 编排（supervisor 等模式）引用启用中的智能体名册
+    ai_analyst.bind_agents(agent_center.roster)
     storage.register('token_records', token_mod.LEDGER.records)
     storage.register('components', _components)
     storage.load()
@@ -257,6 +264,78 @@ def register(app, G):
     @app.route('/api/roles', methods=['GET'])
     def list_roles():
         return jsonify(list(roles.values()))
+
+    # ── v3.11：角色管理（自定义角色 + 权限组合；写操作由 auth gate 限定 admin）──
+    @app.route('/api/roles/catalog', methods=['GET'])
+    def roles_catalog():
+        return jsonify({'items': [{'id': k, 'name': v}
+                                  for k, v in rbac_mod.PERM_CATALOG.items()]})
+
+    @app.route('/api/roles', methods=['POST'])
+    def create_role():
+        body = request.get_json(silent=True) or {}
+        r, err = rbac.create_role(body.get('id'), body.get('name', ''),
+                                  body.get('perms', []))
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('role_create', f"创建角色 {r['id']}（{r['name']}，{len(r['perms'])} 项权限）")
+        return jsonify(r), 201
+
+    @app.route('/api/roles/<rid>', methods=['PUT'])
+    def update_role(rid):
+        body = request.get_json(silent=True) or {}
+        r, err = rbac.update_role(rid, body.get('name'), body.get('perms'))
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('role_update', f"更新角色 {rid}（权限 {len(r.get('perms', []))} 项）")
+        return jsonify(r)
+
+    @app.route('/api/roles/<rid>', methods=['DELETE'])
+    def delete_role(rid):
+        r, err = rbac.delete_role(rid)
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('role_delete', f"删除角色 {rid}")
+        return jsonify({'deleted': rid})
+
+    # ── v3.11：智能体管理（命名智能体 CRUD/启停；写操作 admin-only）──────────
+    @app.route('/api/agents', methods=['GET'])
+    def list_agents():
+        return jsonify(agent_center.list())
+
+    @app.route('/api/agents', methods=['POST'])
+    def create_agent():
+        body = request.get_json(silent=True) or {}
+        rec, err = agent_center.create(body)
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('agent_create', f"创建智能体 {rec['id']}（{rec['name']}）")
+        return jsonify(rec), 201
+
+    @app.route('/api/agents/<aid>', methods=['PUT'])
+    def update_agent(aid):
+        body = request.get_json(silent=True) or {}
+        rec, err = agent_center.update(aid, body)
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('agent_update', f"更新智能体 {aid}")
+        return jsonify(rec)
+
+    @app.route('/api/agents/<aid>', methods=['DELETE'])
+    def delete_agent(aid):
+        rec, err = agent_center.delete(aid)
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('agent_delete', f"删除智能体 {aid}")
+        return jsonify({'deleted': aid})
+
+    @app.route('/api/agents/<aid>/toggle', methods=['POST'])
+    def toggle_agent(aid):
+        rec, err = agent_center.toggle(aid)
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('agent_toggle', f"智能体 {aid} → {'启用' if rec.get('enabled') else '禁用'}")
+        return jsonify(rec)
 
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # 资产管理

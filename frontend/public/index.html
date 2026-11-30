@@ -288,7 +288,7 @@ body{font-size:15px;line-height:1.62}
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.10.0</div>
+    <div class="logo-badge">v3.11.0</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -336,6 +336,11 @@ body{font-size:15px;line-height:1.62}
       <div class="nav-item" onclick="nav('tokens',this)"><i class="ti ti-coins ni"></i>Token 用量</div>
       <div class="nav-item" onclick="nav('audit',this)"><i class="ti ti-shield-check ni"></i>审计日志</div>
       <div class="nav-item" onclick="nav('history',this)"><i class="ti ti-history ni"></i>扫描历史<span class="nav-badge nb-green" id="badgeHistory">0</span></div>
+    </div>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">智能体</div>
+      <div class="nav-item" onclick="nav('agents',this)"><i class="ti ti-robot ni"></i>智能体管理<span class="nav-badge nb-green" id="badgeAgents">0</span></div>
     </div>
     <div class="sidebar-divider"></div>
     <div class="sidebar-section">
@@ -711,6 +716,15 @@ async function refresh() {
       if (bt) { bt.textContent = missing.length || ''; bt.style.display = missing.length ? '' : 'none'; }
     }
   } catch(e) {}
+  // v3.11：智能体启用数徽标
+  try {
+    const ags = await api('/agents');
+    if (ags) {
+      const n = (ags||[]).filter(a=>a.enabled).length;
+      const ba = document.getElementById('badgeAgents');
+      if (ba) { ba.textContent = n || ''; ba.style.display = n ? '' : 'none'; }
+    }
+  } catch(e) {}
 
   const bs=ST.dashboard.by_severity||{};
   const running=(ST.scans||[]).filter(s=>s.status==='running').length;
@@ -748,7 +762,7 @@ function render() {
     chains:pgChains,c2:pgC2,webshells:pgWebshells,terminal:pgTerminal,
     knowledge:pgKnowledge,skills:pgSkills,tasks:pgTasks,ai:pgAI,
     audit:pgAudit,history:pgHistory,notifications:pgNotifications,settings:pgSettings,
-    assets:pgAssets,bots:pgBots,approvals:pgApprovals,users:pgUsers,tokens:pgTokens,components:pgComponents,tools:pgTools};
+    assets:pgAssets,bots:pgBots,approvals:pgApprovals,users:pgUsers,tokens:pgTokens,components:pgComponents,tools:pgTools,agents:pgAgents};
   (pages[ST.page]||pgDashboard)();
 }
 
@@ -1933,7 +1947,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.10.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.11.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -2311,42 +2325,99 @@ function pgUsers() {
   <div class="content" style="padding-bottom:40px">
     <div class="two-col">
       <div class="panel"><div class="panel-header"><div class="panel-title">用户列表</div></div><div id="userTable" style="padding:10px 0">加载中…</div></div>
-      <div class="panel"><div class="panel-header"><div class="panel-title">角色权限</div></div><div id="roleTable" style="padding:10px 0">加载中…</div></div>
+      <div class="panel"><div class="panel-header"><div class="panel-title">角色权限</div>
+        <button class="btn btn-sm btn-primary" onclick="showRoleForm()"><i class="ti ti-plus"></i>新建角色</button></div>
+        <div id="roleTable" style="padding:10px 0">加载中…</div></div>
     </div>
   </div>`;
   loadUsers();
 }
 
+/* ═══ v3.11 角色管理：权限目录 + 自定义角色 CRUD ═══ */
+let roleCatalog = [];
+async function loadCatalog(){
+  if(!roleCatalog.length){ const d = await api('/roles/catalog'); roleCatalog = d?.items || []; }
+  return roleCatalog;
+}
+function permName(p){
+  const it = roleCatalog.find(x=>x.id===p);
+  return it ? it.name : p;
+}
+
 async function loadUsers() {
   const users = await api('/users');
   const roles = await api('/roles');
+  await loadCatalog();
   const roleCn = {admin:'管理员',operator:'操作员',viewer:'观察员'};
   const roleSev = {admin:'sev-crit',operator:'sev-high',viewer:'sev-low'};
+  const roleName = id => (roles||[]).find(r=>r.id===id)?.name || roleCn[id] || id;
   document.getElementById('userTable').innerHTML = `<table class="data-table"><thead><tr><th>用户名</th><th>姓名</th><th>角色</th><th>状态</th><th>最近登录</th><th>操作</th></tr></thead><tbody>
     ${(users||[]).map(u=>`<tr>
       <td style="font-weight:600">${esc(u.username)}${u.username==='admin'?' <span class="cve-tag">内置</span>':''}</td>
       <td>${esc(u.name)}</td>
-      <td><span class="sev-badge ${roleSev[u.role]||'sev-low'}">${roleCn[u.role]||u.role}</span></td>
+      <td><span class="sev-badge ${roleSev[u.role]||'sev-low'}">${esc(roleName(u.role))}</span></td>
       <td><span class="sev-badge ${u.status==='active'?'sev-low':'sev-crit'}">${u.status==='active'?'活跃':'禁用'}</span></td>
       <td>${u.last_login ? u.last_login.slice(5,16).replace('T',' ') : '—'}</td>
       <td>${u.username!=='admin' ? `<button class="btn btn-danger btn-sm" onclick="deleteUser('${esc(u.username)}')">删除</button>` : '—'}</td>
     </tr>`).join('')}
     </tbody></table>`;
-  document.getElementById('roleTable').innerHTML = (roles||[]).map(r=>`
+  document.getElementById('roleTable').innerHTML = (roles||[]).map(r=>{
+    const inRole = (users||[]).filter(u=>u.role===r.id).length;
+    const chips = (r.perms||[]).includes('*')
+      ? '<span class="cve-tag">全部权限 *</span>'
+      : ((r.perms||[]).map(p=>`<span class="cve-tag">${esc(permName(p))}</span>`).join(' ')
+         || '<span style="font-size:10px;color:var(--text3)">只读（无写权限）</span>');
+    return `
     <div style="padding:10px 16px;border-bottom:1px solid var(--border)">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
         <span class="sev-badge ${roleSev[r.id]||'sev-low'}">${esc(r.name)}</span>
-        <span style="font-size:10px;color:var(--text3)">${r.id}</span>
+        <span style="font-size:10px;color:var(--text3)">${esc(r.id)}${r.builtin?' · 内置':''} · ${inRole} 个用户</span>
+        <span style="margin-left:auto;display:flex;gap:6px">
+          ${!r.builtin ? `<button class="btn btn-sm btn-secondary" onclick="showRoleForm('${esc(r.id)}')">编辑</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteRole('${esc(r.id)}')">删除</button>` : ''}
+        </span>
       </div>
-      <div style="font-size:10px;color:var(--text2);line-height:1.7">
-        ${r.id==='admin' ? '全部权限（含用户/角色/机器人/审批管理）' :
-          r.id==='operator' ? '安全运营读写：扫描、漏洞、资产、攻击链、C2、WebShell、终端、知识库、技能、任务、机器人、审批' :
-          '只读：所有查询接口（GET）'}
-      </div>
-    </div>`).join('');
+      <div style="font-size:10px;color:var(--text2);line-height:1.9">${chips}</div>
+    </div>`;
+  }).join('');
 }
 
-function showNewUserForm() {
+async function showRoleForm(rid) {
+  await loadCatalog();
+  let r = null;
+  if (rid) { const roles = await api('/roles'); r = (roles||[]).find(x=>x.id===rid); }
+  const checks = roleCatalog.map(p=>`
+    <label style="display:flex;align-items:center;gap:6px;font-size:11px;padding:3px 0">
+      <input type="checkbox" value="${esc(p.id)}" class="rolePerm" ${r && (r.perms||[]).includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('');
+  openModal(rid ? `编辑角色 ${esc(rid)}` : '新建角色', `
+    <div class="form-group"><label class="form-label">角色 ID（小写字母/数字/下划线，创建后不可改）</label>
+      <input class="form-input" id="rId" ${rid?'disabled':''} value="${esc(rid||'')}" placeholder="如 pentester"></div>
+    <div class="form-group"><label class="form-label">角色名称</label>
+      <input class="form-input" id="rName" value="${esc(r?r.name:'')}" placeholder="如 渗透工程师"></div>
+    <div class="form-group"><label class="form-label">权限组合（全部不勾选 = 只读角色）</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px 10px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:230px;overflow-y:auto">${checks}</div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveRole('${esc(rid||'')}')">保存</button>
+    </div>`);
+}
+async function saveRole(rid) {
+  const perms = [...document.querySelectorAll('.rolePerm:checked')].map(c=>c.value);
+  const body = { name: document.getElementById('rName').value.trim(), perms };
+  if (!rid) body.id = document.getElementById('rId').value.trim();
+  const d = rid ? await api('/roles/'+rid, {method:'PUT', body: JSON.stringify(body)})
+                : await api('/roles', {method:'POST', body: JSON.stringify(body)});
+  if (d?.id) { toast('角色已保存','ok'); closeModal(); loadUsers(); }
+  else toast(d?.error || '保存失败','err');
+}
+async function deleteRole(rid) {
+  if (!confirm('确认删除角色 ' + rid + '？')) return;
+  const d = await api('/roles/'+rid, {method:'DELETE'});
+  if (d?.deleted) { toast('已删除','info'); loadUsers(); }
+  else toast(d?.error || '删除失败','err');
+}
+
+async function showNewUserForm() {
   openModal('新建用户', `
     <div class="form-row">
       <div class="form-group"><label class="form-label">用户名</label><input class="form-input" id="uName" placeholder="如 zhang.san"></div>
@@ -2354,11 +2425,15 @@ function showNewUserForm() {
     </div>
     <div class="form-group"><label class="form-label">初始密码</label><input class="form-input" id="uPass" type="password" placeholder="至少 6 位"></div>
     <div class="form-group"><label class="form-label">角色</label><select class="form-select" id="uRole" style="width:100%">
-      <option value="operator">操作员（operator）</option><option value="viewer">观察员（viewer）</option><option value="admin">管理员（admin）</option></select></div>
+      <option value="">加载中…</option></select></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
       <button class="btn btn-secondary" onclick="closeModal()">取消</button>
       <button class="btn btn-primary" onclick="createUser()">创建</button>
     </div>`);
+  // v3.11：角色下拉动态加载（含自定义角色）
+  const roles = await api('/roles');
+  const sel = document.getElementById('uRole');
+  if (sel && (roles||[]).length) sel.innerHTML = roles.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}（${esc(r.id)}）</option>`).join('');
 }
 async function createUser() {
   const d = await api('/users', {method:'POST', body: JSON.stringify({
@@ -2658,6 +2733,95 @@ async function installTool(name) {
     }
   }
   pgTools();
+}
+
+/* ═══════════════════════ v3.11 智能体管理（命名智能体：侦察/分析/利用/报告 + 自定义） ═══════════════════════ */
+const AGENT_TOOLS = ['nmap','masscan','nikto','hydra','enum4linux','whatweb','gobuster','smbclient','nuclei','subfinder','ffuf','sqlmap','curl'];
+function pgAgents() {
+  document.getElementById('mainArea').innerHTML = `
+  <div class="page-header">
+    <div><div class="page-title">智能体管理</div>
+    <div class="page-subtitle">命名智能体：侦察 / 分析 / 利用 / 报告 · 绑定模型与工具白名单 · 启停控制（AI 编排 supervisor 模式引用启用名册）</div></div>
+    <div class="header-actions"><button class="btn btn-primary" onclick="showAgentForm()"><i class="ti ti-plus"></i>新建智能体</button></div>
+  </div>
+  <div class="content" style="padding-bottom:40px"><div id="agentCards" class="card-list">加载中…</div></div>`;
+  loadAgents();
+}
+async function loadAgents() {
+  const list = await api('/agents');
+  document.getElementById('agentCards').innerHTML = (list||[]).map(a=>`
+    <div class="item-card">
+      <div class="item-card-header">
+        <span class="item-card-title">${a.enabled?'🟢':'⚪'} ${esc(a.name)}</span>
+        <span style="display:flex;gap:6px;align-items:center">
+          <span class="status-badge ${a.enabled?'sb-blue':'sb-orange'}">${a.enabled?'启用':'禁用'}</span>
+          ${a.builtin?'<span class="cve-tag">内置</span>':''}
+        </span>
+      </div>
+      <div style="font-size:11px;color:var(--text2);margin:4px 0 8px">${esc(a.role||'—')}${a.model?` · <span style="color:var(--accent)">${esc(a.model)}</span>`:''}</div>
+      <div style="font-size:10.5px;color:var(--text3);line-height:1.7;background:var(--bg0);border:1px solid var(--border);border-radius:5px;padding:7px 9px;margin-bottom:8px">${esc(a.prompt||'')}</div>
+      <div class="item-card-meta">
+        ${(a.tools&&a.tools.length)?a.tools.map(t=>`<span class="cve-tag">${esc(t)}</span>`).join(' '):'<span style="font-size:10px;color:var(--text3)">无工具（纯分析）</span>'}
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn btn-sm btn-secondary" onclick="toggleAgent('${esc(a.id)}')">${a.enabled?'停用':'启用'}</button>
+          <button class="btn btn-sm btn-secondary" onclick="showAgentForm('${esc(a.id)}')">编辑</button>
+          ${!a.builtin?`<button class="btn btn-sm btn-danger" onclick="deleteAgent('${esc(a.id)}')">删除</button>`:''}
+        </div>
+      </div>
+    </div>`).join('');
+  const bt = document.getElementById('badgeAgents');
+  if (bt) { const n=(list||[]).filter(a=>a.enabled).length; bt.textContent = n || ''; bt.style.display = n ? '' : 'none'; }
+}
+async function showAgentForm(aid) {
+  let a = null;
+  if (aid) { const list = await api('/agents'); a = (list||[]).find(x=>x.id===aid); }
+  const checks = AGENT_TOOLS.map(t=>`
+    <label style="display:flex;align-items:center;gap:6px;font-size:11px;padding:3px 0">
+      <input type="checkbox" value="${t}" class="agentTool" ${a && (a.tools||[]).includes(t) ? 'checked' : ''}> ${t}</label>`).join('');
+  openModal(aid ? `编辑智能体 ${esc(aid)}` : '新建智能体', `
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">智能体 ID（小写字母/数字/下划线，创建后不可改）</label>
+        <input class="form-input" id="aId" ${aid?'disabled':''} value="${esc(aid||'')}" placeholder="如 redteam"></div>
+      <div class="form-group"><label class="form-label">名称</label>
+        <input class="form-input" id="aName" value="${esc(a?a.name:'')}" placeholder="如 红队指挥"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">职责（如 信息收集 / 漏洞分析）</label>
+        <input class="form-input" id="aRole" value="${esc(a?a.role:'')}" placeholder="指挥协调"></div>
+      <div class="form-group"><label class="form-label">绑定模型（留空 = 跟随系统 LLM 配置）</label>
+        <input class="form-input" id="aModel" value="${esc(a?a.model:'')}" placeholder="如 glm-4.6 / deepseek-v3"></div>
+    </div>
+    <div class="form-group"><label class="form-label">系统提示词（职责与行为边界）</label>
+      <textarea class="form-input" id="aPrompt" rows="3" style="min-height:70px" placeholder="你是 XX 智能体，负责…">${esc(a?a.prompt:'')}</textarea></div>
+    <div class="form-group"><label class="form-label">可用工具（勾选 = 白名单；全部不勾选 = 纯分析智能体）</label>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px 10px;border:1px solid var(--border);border-radius:6px;padding:8px 10px;max-height:180px;overflow-y:auto">${checks}</div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
+      <button class="btn btn-secondary" onclick="closeModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveAgent('${esc(aid||'')}')">保存</button>
+    </div>`);
+}
+async function saveAgent(aid) {
+  const tools = [...document.querySelectorAll('.agentTool:checked')].map(c=>c.value);
+  const body = { name: document.getElementById('aName').value.trim(),
+    role: document.getElementById('aRole').value.trim(),
+    model: document.getElementById('aModel').value.trim(),
+    prompt: document.getElementById('aPrompt').value.trim(), tools };
+  if (!aid) body.id = document.getElementById('aId').value.trim();
+  const d = aid ? await api('/agents/'+aid, {method:'PUT', body: JSON.stringify(body)})
+                : await api('/agents', {method:'POST', body: JSON.stringify(body)});
+  if (d?.id) { toast('智能体已保存','ok'); closeModal(); loadAgents(); }
+  else toast(d?.error || '保存失败','err');
+}
+async function toggleAgent(aid) {
+  const d = await api('/agents/'+aid+'/toggle', {method:'POST'});
+  if (d?.id) { toast(`智能体已${d.enabled?'启用':'停用'}`,'info'); loadAgents(); }
+  else toast(d?.error || '操作失败','err');
+}
+async function deleteAgent(aid) {
+  if (!confirm('确认删除智能体 ' + aid + '？')) return;
+  const d = await api('/agents/'+aid, {method:'DELETE'});
+  if (d?.deleted) { toast('已删除','info'); loadAgents(); }
+  else toast(d?.error || '删除失败','err');
 }
 
 /* ═══════════════════════════ 初始化 ════════════════════════════════════════ */

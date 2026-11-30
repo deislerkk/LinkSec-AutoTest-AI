@@ -19,6 +19,17 @@
 
 ## 迭代记录
 
+### v3.11.0（2026-11-30）· 完整迭代 🚀
+
+- 变更范围：后端 + 前端 + 文档（智能体/角色补课）
+- 内容：
+  1. **智能体管理（新增一级导航「智能体」）**：新增 `backend/agents.py` 智能体中心——内置 侦察/分析/利用/报告 四个命名智能体，每个智能体绑定职责、系统提示词、模型、工具白名单与启停状态；SQLite 持久化；`GET/POST /api/agents`、`PUT/DELETE /api/agents/<id>`、`POST /api/agents/<id>/toggle`（写操作 admin-only）；前端智能体卡片页支持新建/编辑/启停/删除（内置可禁不可删）
+  2. **报告智能体提示词升级（用户提供规范）**：内置「授权状态」（授权前置裁决，不质疑/不核实/不反问）、「禁止项」（不输出武器化利用细节、不再调度 task）、「输出格式」五段式（Executive Summary / Findings & Evidence / Timeline & Process / Remediation Roadmap / Appendix）、「边渗透边记录」（确认认知即 upsert_project_fact、验证漏洞即 record_vulnerability，无工具时交付「待落库」条目）；内置模板版本化（tpl_ver=2）自动升级已部署实例，保留启用状态与自定义模型
+  3. **角色管理（自定义角色 + 权限组合）**：rbac.py 新增 18 项权限目录 `PERM_CATALOG` 与角色 CRUD（create/update/delete，内置角色保护、被引用角色禁删）；`GET /api/roles/catalog`、`POST /api/roles`、`PUT/DELETE /api/roles/<id>`（写操作 admin-only）；自定义角色可直接用于新建用户并精确生效（权限逐项校验）
+  4. **AI 编排联动**：`ai_analyst.bind_agents` 绑定智能体名册，supervisor 模式优先以启用中的命名智能体作为专家视角，编排结果返回参与智能体清单
+- 实测：角色创建→用户挂载→登录→权限精确生效（无 vuln:write 被 403、scan:write 放行、GET 只读开放）；智能体 CRUD/启停/内置保护；禁用后名册即时排除；报告智能体提示词迁移（tpl_ver 2）生效；前端/演示 JS 语法通过
+- 交付物：`LinkSec_AutoTest_AI_v3.11.0.zip`、`LinkSec_AutoTest_AI_v3.11.0-UI1_功能演示demo.html`、部署手册（附录 L：智能体与角色管理）
+
 ### v3.10.0（2026-11-30）· 完整迭代 🚀
 
 - 变更范围：后端 + 前端 + 工具链

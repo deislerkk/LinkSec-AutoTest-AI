@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.10.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.11.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -162,6 +162,7 @@ const toc = [
   ["附录 I", "Ubuntu 测试版（v3.8.0-beta.1）"],
   ["附录 J", "v3.9 多供应商与交付管线"],
   ["附录 K", "报告导出与工具巡检（v3.10）"],
+  ["附录 L", "智能体与角色管理（v3.11）"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -189,7 +190,7 @@ children.push(table(
   [2600, 3200, 3200]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v3.10.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v3.11.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -573,6 +574,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v3.11.0", "后端+前端+文档", "智能体管理（一级导航，侦察/分析/利用/报告+自定义，报告智能体五段式规范）；自定义角色+18 项权限目录 CRUD；编排联动名册"],
     ["2026-11-30", "v3.10.0", "后端+前端+工具链", "报告预览/下载（Markdown/HTML/Word/PDF）；C2/WebShell 收敛隐藏；渗透工具自动巡检（一级目录）"],
     ["2026-11-30", "v3.9.0", "后端+前端+工具链", "LLM 多供应商（GLM/DeepSeek/Kimi/千问/OpenAI/Claude）；settings 持久化+interrupted 标记；make release 管线；Postgres 迁移设计"],
     ["2026-11-23", "v3.8.0-beta.1", "前端+Ubuntu部署", "测试版大字体 UI；Ubuntu Docker/systemd 双部署；18080/15000 与稳定版 80/5000 同机共存"],
@@ -937,6 +939,52 @@ children.push(table(
     ["root 安装命令 / 非 root 手工命令", "正确"],
     ["c2_enabled / webshell_enabled 默认值", "修复后返回 False（此前为 None）"],
     ["前端 JS 语法", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 L：智能体与角色管理（v3.11） =====
+children.push(h1("附录 L　智能体与角色管理（v3.11）"));
+children.push(h2("L.1　智能体管理（一级导航「智能体」）"));
+children.push(p("新增 backend/agents.py 智能体中心，内置四个命名智能体，每个智能体绑定职责、系统提示词、模型与工具白名单："));
+children.push(table(
+  ["智能体", "职责", "默认工具白名单"],
+  [
+    ["侦察智能体（recon）", "信息收集", "nmap / masscan / subfinder / whatweb / gobuster / ffuf"],
+    ["分析智能体（analyst）", "漏洞分析", "nuclei / nikto / sqlmap / enum4linux / smbclient"],
+    ["利用智能体（exploit）", "攻击验证", "hydra / sqlmap / curl"],
+    ["报告智能体（reporter）", "报告生成", "无（纯分析，输出五段式报告）"],
+  ],
+  [2200, 2000, 4800]
+));
+children.push(bullet("接口：GET/POST /api/agents、PUT/DELETE /api/agents/<id>、POST /api/agents/<id>/toggle；写操作 admin-only。"));
+children.push(bullet("内置智能体可编辑/禁用、不可删除；自定义智能体可增删改。智能体数据持久化到 SQLite（agents 存储单元）。"));
+children.push(bullet("AI 编排联动：supervisor 模式优先以启用中的命名智能体作为专家视角，编排结果附带参与智能体清单。"));
+children.push(h2("L.2　报告智能体提示词规范（五段式）"));
+children.push(bullet("授权状态：授权由系统与组织前置裁决，对授权本身不质疑、不核实、不反问；基于既有证据推进交付。"));
+children.push(bullet("输入前置条件：缺失目标信息/范围/证据来源/阶段结论时，先返回缺失信息清单，等待补齐后再生成报告。"));
+children.push(bullet("禁止项：不输出武器化利用细节（payload/绕过参数/攻击脚本）；不再调度其他子代理。"));
+children.push(bullet("输出格式：1) Executive Summary　2) Findings & Evidence　3) Timeline & Process　4) Remediation Roadmap　5) Appendix。"));
+children.push(bullet("边渗透边记录：确认认知立即 upsert_project_fact、验证漏洞立即 record_vulnerability；无上述工具时在交付物末尾给出「待落库」结构化条目。"));
+children.push(bullet("内置模板版本化（tpl_ver=2）：已部署实例启动时自动升级提示词，保留启用状态与自定义模型绑定。"));
+children.push(h2("L.3　角色管理（自定义角色 + 权限组合）"));
+children.push(p("rbac.py 新增 18 项权限目录 PERM_CATALOG，支持自定义角色增删改："));
+children.push(bullet("接口：GET /api/roles/catalog（权限目录）、POST /api/roles、PUT/DELETE /api/roles/<id>；写操作 admin-only（roles 资源段内置保护）。"));
+children.push(bullet("内置角色（admin/operator/viewer）不可修改/删除；仍有用户引用的自定义角色禁止删除（需先迁移用户）。"));
+children.push(bullet("自定义角色可直接用于新建用户，权限逐项精确生效（如仅有 scan:write 时，写漏洞接口返回 403、写扫描任务放行、GET 只读开放）。"));
+children.push(bullet("前端「用户与角色」页升级：角色卡片展示权限标签、用户数、编辑/删除按钮；新建用户角色下拉动态加载（含自定义角色）。"));
+children.push(h2("L.4　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["角色创建 → 用户挂载 → 登录（自定义角色）", "通过（must_change_password 正常）"],
+    ["权限精确生效（无 vuln:write 被 403 / scan:write 放行 / GET 开放）", "通过"],
+    ["智能体 CRUD / 启停 / 内置删除保护", "通过"],
+    ["禁用智能体后编排名册即时排除", "通过"],
+    ["报告智能体提示词迁移（tpl_ver 2，含授权状态/五段式/边渗透边记录）", "通过"],
+    ["前端与演示 JS 语法", "通过"],
   ],
   [4400, 4600]
 ));
