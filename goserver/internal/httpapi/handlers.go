@@ -1,0 +1,288 @@
+package httpapi
+
+import (
+	"net/http"
+	"time"
+
+	"linksec/goserver/internal/model"
+	"linksec/goserver/internal/rbac"
+	"linksec/goserver/internal/scanner"
+)
+
+// ── 健康检查 / 认证 ─────────────────────────────────────────────────
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"status": "online", "version": "4.0.0-dev",
+		"platform": "LinkSec·AutoTest AI (Go)", "timestamp": time.Now().Format("2006-01-02T15:04:05"),
+	})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	token, u, err := s.rbac.Login(d.Username, d.Password)
+	if err != nil {
+		writeJSON(w, 401, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("auth_login", "用户 "+u.Username+" 登录")
+	s.Persist()
+	writeJSON(w, 200, map[string]any{
+		"token": token, "must_change_password": u.MustChangePwd,
+		"user": map[string]any{"id": u.ID, "name": u.Name, "role": u.Role, "username": u.Username},
+	})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if tok := bearerToken(r); tok != "" {
+		s.rbac.Revoke(tok)
+	}
+	s.Audit("auth_logout", "用户登出")
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	u := rbac.CurrentUser(r)
+	var d struct {
+		Old string `json:"old_password"`
+		New string `json:"new_password"`
+	}
+	if err := readJSON(r, &d); err != nil || u == nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	if err := s.rbac.ChangePassword(u.Username, d.Old, d.New); err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("auth_password", "用户 "+u.Username+" 修改密码（旧令牌已吊销）")
+	s.Persist()
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func bearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && h[:7] == "Bearer " {
+		return h[7:]
+	}
+	return r.URL.Query().Get("token")
+}
+
+// ── 用户 / 角色 ─────────────────────────────────────────────────────
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
+	out := make([]map[string]any, 0, len(s.rbac.Users))
+	for _, u := range s.rbac.Users {
+		out = append(out, model.PublicUser(u))
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Role     string `json:"role"`
+		Name     string `json:"name"`
+	}
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	u, err := s.rbac.CreateUser(d.Username, d.Password, d.Role, d.Name)
+	if err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("user_create", "创建用户 "+u.Username+"（"+u.Role+"）")
+	s.Persist()
+	writeJSON(w, 201, model.PublicUser(u))
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	by := ""
+	if cu := rbac.CurrentUser(r); cu != nil {
+		by = cu.Username
+	}
+	if err := s.rbac.DeleteUser(pathValue(r, "username"), by); err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("user_delete", "删除用户 "+pathValue(r, "username"))
+	s.Persist()
+	writeJSON(w, 200, map[string]any{"deleted": pathValue(r, "username")})
+}
+
+func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
+	out := make([]any, 0, len(s.rbac.Roles))
+	for _, rl := range s.rbac.Roles {
+		out = append(out, rl)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleRolesCatalog(w http.ResponseWriter, r *http.Request) {
+	items := make([]map[string]string, 0, len(rbac.PermCatalog))
+	for k, v := range rbac.PermCatalog {
+		items = append(items, map[string]string{"id": k, "name": v})
+	}
+	writeJSON(w, 200, map[string]any{"items": items})
+}
+
+func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		ID    string   `json:"id"`
+		Name  string   `json:"name"`
+		Perms []string `json:"perms"`
+	}
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	rl, err := s.rbac.CreateRole(d.ID, d.Name, d.Perms)
+	if err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("role_create", "创建角色 "+rl.ID+"（"+rl.Name+"）")
+	s.Persist()
+	writeJSON(w, 201, rl)
+}
+
+func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Name  *string  `json:"name"`
+		Perms []string `json:"perms"`
+	}
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	rl, err := s.rbac.UpdateRole(pathValue(r, "rid"), d.Name, d.Perms)
+	if err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("role_update", "更新角色 "+rl.ID)
+	s.Persist()
+	writeJSON(w, 200, rl)
+}
+
+func (s *Server) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
+	if err := s.rbac.DeleteRole(pathValue(r, "rid")); err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("role_delete", "删除角色 "+pathValue(r, "rid"))
+	s.Persist()
+	writeJSON(w, 200, map[string]any{"deleted": pathValue(r, "rid")})
+}
+
+// ── 设置 ───────────────────────────────────────────────────────────
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]any{}
+	for k, v := range s.settings {
+		out[k] = v
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
+	var d map[string]any
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	s.mu.Lock()
+	for k, v := range d {
+		s.settings[k] = v
+	}
+	s.mu.Unlock()
+	s.Audit("settings_update", "系统设置已保存")
+	s.Persist()
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// ── 扫描 / 漏洞 / 总览 ───────────────────────────────────────────────
+func (s *Server) handleListScans(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.engine.AllScans())
+}
+
+func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Target  string `json:"target"`
+		Profile string `json:"profile"`
+	}
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	if d.Target == "" {
+		writeJSON(w, 400, map[string]any{"error": "目标不能为空"})
+		return
+	}
+	if d.Profile == "" {
+		d.Profile = "full_pentest"
+	}
+	sid := s.engine.CreateScan(d.Target, d.Profile)
+	go func() {
+		s.engine.RunScan(sid)
+		s.Persist()
+	}()
+	s.Audit("scan_create", "创建扫描任务 "+sid+"，目标 "+d.Target)
+	s.Persist()
+	writeJSON(w, 201, map[string]any{"scan_id": sid, "status": "started", "target": d.Target})
+}
+
+func (s *Server) handleGetScan(w http.ResponseWriter, r *http.Request) {
+	sc := s.engine.GetScan(pathValue(r, "sid"))
+	if sc == nil {
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		return
+	}
+	writeJSON(w, 200, sc)
+}
+
+func (s *Server) handleStopScan(w http.ResponseWriter, r *http.Request) {
+	if !s.engine.StopScan(pathValue(r, "sid")) {
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		return
+	}
+	s.Audit("scan_stop", "中止扫描 "+pathValue(r, "sid"))
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+func (s *Server) handleListVulns(w http.ResponseWriter, r *http.Request) {
+	vulns := s.engine.AllVulns()
+	out := make([]any, 0, len(vulns))
+	for _, v := range vulns {
+		out = append(out, v)
+	}
+	writeJSON(w, 200, map[string]any{"data": out, "total": len(out)})
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	vulns := s.engine.AllVulns()
+	bySev := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}
+	running := 0
+	for _, v := range vulns {
+		bySev[v.Severity]++
+	}
+	for _, sc := range s.engine.AllScans() {
+		if sc.Status == "running" {
+			running++
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"by_severity": bySev, "total_vulns": len(vulns),
+		"total_scans": len(s.engine.AllScans()), "running_scans": running,
+		"tools_available": len(scanner.Tools),
+	})
+}
