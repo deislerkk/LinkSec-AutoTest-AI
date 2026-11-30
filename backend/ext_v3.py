@@ -30,6 +30,7 @@ import bots as bots_mod
 import token_usage as token_mod
 import components as comp_mod
 import agents as agents_mod
+import code_audit as code_audit_mod
 
 # 高危操作（需审批）：method + 正则路径 → 展示名
 HIGH_RISK_RULES = (
@@ -95,6 +96,9 @@ def register(app, G):
     # v3.13：智能体执行记录（单智能体运行 / 编排中心）
     _agent_runs = []
     storage.register('agent_runs', _agent_runs)
+    # v3.14：自然语言源码审计（移植 ocr-agent 编排模式）
+    _code_audit = code_audit_mod.CodeAudit(scan_engine.get_settings, ai_analyst)
+    storage.register('code_audit_jobs', _code_audit.jobs)
     # AI 编排（supervisor 等模式）引用启用中的智能体名册
     ai_analyst.bind_agents(agent_center.roster)
     storage.register('token_records', token_mod.LEDGER.records)
@@ -119,6 +123,12 @@ def register(app, G):
             if t.get('status') in ('running', 'pending'):
                 t['status'] = 'interrupted'
                 t['updated_at'] = _now()
+                n += 1
+        # v3.14：源码审计作业中断标记
+        for j in _code_audit.jobs.values():
+            if j.get('status') in ('pending', 'planning', 'running'):
+                j['status'] = 'interrupted'
+                j['error'] = '服务重启，作业中断（请重新发起）'
                 n += 1
         if n and _audit:
             _audit('system_boot', f'启动恢复：{n} 个运行中任务标记为 interrupted')
@@ -449,6 +459,45 @@ def register(app, G):
     @app.route('/api/agents/runs', methods=['GET'])
     def list_agent_runs():
         return jsonify(_agent_runs[:50])
+
+    # ── v3.14：自然语言源码审计（ocr-agent 编排模式：NL → 计划 → 异步审计 → 可视化）──
+    @app.route('/api/code-audit/plan', methods=['POST'])
+    def code_audit_plan():
+        d = request.get_json(silent=True) or {}
+        repo = (d.get('repo_path') or '').strip()
+        requirement = (d.get('requirement') or '').strip()
+        if not requirement:
+            return jsonify({'error': '审计需求（自然语言）不能为空'}), 400
+        if repo and not os.path.isdir(repo):
+            return jsonify({'error': f'仓库路径不存在：{repo}'}), 400
+        plan = _code_audit.plan(repo, requirement)
+        _audit('code_audit_plan', f'源码审计计划：{requirement[:60]} → {len(plan.get("tasks", []))} 个任务')
+        return jsonify({'plan': plan, 'tree': code_audit_mod.dir_tree(repo) if repo else ''})
+
+    @app.route('/api/code-audit/jobs', methods=['POST'])
+    def code_audit_create():
+        d = request.get_json(silent=True) or {}
+        repo = (d.get('repo_path') or '').strip()
+        requirement = (d.get('requirement') or '').strip()
+        if not requirement:
+            return jsonify({'error': '审计需求不能为空'}), 400
+        if repo and not os.path.isdir(repo):
+            return jsonify({'error': f'仓库路径不存在：{repo}'}), 400
+        job = _code_audit.create_job(repo, requirement, plan=d.get('plan'))
+        _audit('code_audit_job', f'源码审计作业 {job["id"]}：{requirement[:60]}')
+        return jsonify({'job_id': job['id'], 'status': job['status']}), 201
+
+    @app.route('/api/code-audit/jobs/<jid>', methods=['GET'])
+    def code_audit_get(jid):
+        job = _code_audit.get_job(jid)
+        if not job:
+            return jsonify({'error': '作业不存在'}), 404
+        return jsonify(job)
+
+    @app.route('/api/code-audit/jobs', methods=['GET'])
+    def code_audit_list():
+        return jsonify(sorted(_code_audit.jobs.values(),
+                              key=lambda j: j.get('created_at', ''), reverse=True)[:20])
 
     # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     # 资产管理

@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.13.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.14.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -165,6 +165,7 @@ const toc = [
   ["附录 L", "智能体与角色管理（v3.11）"],
   ["附录 M", "v3.12 知识库闭环修复"],
   ["附录 N", "v3.13 小改版（收敛/自动修复/编排/demo PDF）"],
+  ["附录 O", "v3.14 源码审计与 HeroUI 升级"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -192,7 +193,7 @@ children.push(table(
   [2600, 3200, 3200]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v3.13.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v3.14.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -576,6 +577,8 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v3.14.0-UI1", "纯 UI", "HeroUI 流行设计语言升级（#006FEE 主色/Inter 字体/12px 圆角/柔和阴影/焦点环），附 Claude Desktop 接 HeroUI MCP 指南"],
+    ["2026-11-30", "v3.14.0", "后端+前端+demo", "自然语言源码审计（移植 ocr-agent 编排模式：NL→计划→异步审计→可视化；ocr CLI 真实引擎 + 演示引擎降级）"],
     ["2026-11-30", "v3.13.0", "后端+前端+demo", "终端收敛+路由守卫（C2/WS/终端 403）；工具巡检自动修复全部；智能体单跑/编排中心/执行记录；demo PDF 真实生成"],
     ["2026-11-30", "v3.12.0", "后端+前端+部署", "知识库闭环：无状态签名 token（KB-01）；推理模型 thinking 兼容（KB-03）；tools_used 真实化+扫描完成门槛（KB-09/10）；service 文案版本注入（KB-04）；配置阶段说明（KB-08）"],
     ["2026-11-30", "v3.11.0", "后端+前端+文档", "智能体管理（一级导航，侦察/分析/利用/报告+自定义，报告智能体五段式规范）；自定义角色+18 项权限目录 CRUD；编排联动名册"],
@@ -1055,6 +1058,33 @@ children.push(table(
     ["agent run / orchestrate / runs 端到端", "通过"],
     ["demo PDF 容器（pypdf 校验页数/MediaBox/图像，无 startxref 告警）", "通过"],
     ["前后端与 demo JS 语法 / py_compile", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 O：v3.14 源码审计与 HeroUI 升级 =====
+children.push(h1("附录 O　v3.14 源码审计与 HeroUI 升级"));
+children.push(h2("O.1　自然语言源码审计（移植 ocr-agent 编排模式）"));
+children.push(p("v3.14.0 将 ocr-agent（自然语言 → 扫描计划 → 异步审计 → Web 看板）的编排模式移植进平台后端 backend/code_audit.py："));
+children.push(bullet("意图解析：仓库目录树（限深、跳过 .git/node_modules/vendor）+ 用户自然语言需求 → LLM 输出扫描计划 JSON（rationale / exclude / tasks[]）；复用平台 LLM Provider 配置（供应商/Key 与 AI 分析一致），无 Key 回退 mock 规划器，并对任务路径做存在性校验防 LLM 幻觉。"));
+children.push(bullet("执行引擎：优先调用 OpenCodeReview CLI（npm i -g @alibaba-group/open-code-review；ocr scan --repo --path --background --exclude --format json）；未安装时使用内置演示 findings 生成器（8 类漏洞模板按需求关键词映射），保证离线全流程可演示。"));
+children.push(bullet("作业模型：pending → planning → running → done/failed；日志流实时轮询；SQLite 持久化，重启时中断标记 interrupted。"));
+children.push(bullet("接口：POST /api/code-audit/plan、POST /api/code-audit/jobs、GET /api/code-audit/jobs/<id>、GET /api/code-audit/jobs。"));
+children.push(bullet("前端：左侧一级导航「源码审计」——需求输入 → 计划预览（人工确认）→ 实时轮询 → KPI 统计 + 发现表（严重度/类别/文件:行/修复建议）+ 日志流 + 历史作业。"));
+children.push(h2("O.2　HeroUI 风格 UI 升级（v3.14.0-UI1）"));
+children.push(bullet("设计令牌对齐 HeroUI 默认主题：主色 #006FEE、成功 #17c964、警告 #f5a524、危险 #f31260；Inter 字体；圆角 8/12/14px；柔和分层阴影；按钮/卡片/导航/徽标/表格/表单/弹窗/KPI 卡片现代化（焦点环、悬浮提升、激活态药丸）。"));
+children.push(bullet("Claude Desktop 接入 HeroUI MCP：Pro MCP（https://mcp.heroui.pro/mcp，需 Pro Token，覆盖 Pro+OSS 双包文档）或免费 OSS MCP（npx @heroui/react-mcp）；配置样例见交付目录 claude_desktop_config_heroui.json 与 HeroUI_MCP_接入指南.md。"));
+children.push(bullet("本平台前端为离线单文件 HTML（无 React/Tailwind），采用「设计语言对齐」方式应用 HeroUI 令牌；后续如需原生 HeroUI React 组件可规划独立前端重构。"));
+children.push(h2("O.3　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["审计计划生成（mock planner：5 任务 + 排除模式 + 路径校验）", "通过"],
+    ["审计作业端到端（20 条发现 / 严重度统计 / 日志流 / 引擎降级检测）", "通过"],
+    ["重启中断标记（interrupted）", "通过"],
+    ["前端与 demo JS 语法 / py_compile", "通过"],
   ],
   [4400, 4600]
 ));

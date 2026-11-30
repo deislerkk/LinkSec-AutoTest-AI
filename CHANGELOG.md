@@ -19,6 +19,23 @@
 
 ## 迭代记录
 
+### v3.14.0-UI1（2026-11-30）· 纯 UI 迭代 🎨（HeroUI 风格升级）
+
+- 变更范围：前端界面 + demo（不改变后端接口与部署方式）
+- 内容：参照 [HeroUI](https://heroui.pro) 流行设计语言升级界面——设计令牌对齐 HeroUI 默认主题（主色 `#006FEE`、成功 `#17c964`、警告 `#f5a524`、危险 `#f31260`）；Inter 字体；圆角体系 8/12/14px；柔和分层阴影；按钮/卡片/导航/徽标/表格/表单/弹窗/Toast/KPI 卡片全面现代化（焦点环、悬浮提升、激活态药丸）；demo 同步深色版 HeroUI 覆写层
+- 附：`HeroUI_MCP_接入指南.md` 与 `claude_desktop_config_heroui.json`（Claude Desktop 接入 HeroUI Pro MCP 的配置与说明，Pro MCP 覆盖 Pro+OSS 双包文档）
+
+### v3.14.0（2026-11-30）· 完整迭代 🚀（自然语言源码审计）
+
+- 变更范围：后端 + 前端 + demo
+- 内容：
+  1. **自然语言源码审计（移植 ocr-agent 编排模式）**：新增 `backend/code_audit.py`——「自然语言需求 → LLM 意图解析（目录树+需求 → 扫描计划 JSON）→ 异步审计作业 → 可视化发现」完整链路；意图解析复用平台 LLM Provider（供应商/Key 与 AI 分析一致），无 Key 回退 mock 规划器（按需求关键词与目录树确定性拆分，含路径存在性校验防 LLM 幻觉）；执行引擎优先 OpenCodeReview CLI（`ocr scan --repo --path --background --exclude --format json`），未安装时用内置演示 findings 生成器（关键词映射 8 类漏洞模板）保证全流程可演示；作业异步执行 + 状态/日志/结果轮询，SQLite 持久化（重启中断标记 interrupted）
+  2. **接口**：`POST /api/code-audit/plan`（生成计划）、`POST /api/code-audit/jobs`（启动异步作业）、`GET /api/code-audit/jobs/<id>`（状态/日志/结果）、`GET /api/code-audit/jobs`（历史列表）
+  3. **前端**：左侧新增一级导航「源码审计」——自然语言输入 → AI 计划预览（任务拆分/排除模式/人工确认）→ 作业实时轮询 → KPI 统计（发现数/严重度分布）→ 发现表（严重度徽标/类别/文件:行/修复建议）→ 执行日志流 → 历史作业列表
+  4. **demo**：同页完整模拟（计划生成 → 逐条发现的动画式作业推进 → 统计与表格实时刷新 → 历史列表）
+- 实测：计划（mock planner 5 任务）、作业端到端（20 条发现、严重度统计、日志流）、ocr CLI 检测与降级路径、中断标记；前后端与 demo JS 语法通过
+- 交付物：`LinkSec_AutoTest_AI_v3.14.0.zip`、`LinkSec_AutoTest_AI_v3.14.0-UI1_功能演示demo.html`、部署手册（附录 O：源码审计与 HeroUI 升级）
+
 ### v3.13.0（2026-11-30）· 完整迭代 🚀（小改版：功能收敛 + 工具自动修复 + 智能体编排）
 
 - 变更范围：后端 + 前端 + demo

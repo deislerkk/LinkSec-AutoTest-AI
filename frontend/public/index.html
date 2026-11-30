@@ -9,12 +9,16 @@
 <style>
 @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@400;600;800&display=swap');
 :root{
-  --bg0:#f0f5ff;--bg1:#ffffff;--bg2:#e8f0fe;--bg3:#d6e4ff;
-  --border:#c2d4f0;--border2:#a8c0e8;
-  --accent:#0066cc;--accent2:#0088ff;--accent3:#e05a00;--accent4:#7c3aed;
-  --warn:#d97706;--danger:#dc2626;--success:#16a34a;
-  --text1:#0f1e3d;--text2:#3a5080;--text3:#7a96c0;
+  --bg0:#fafafa;--bg1:#ffffff;--bg2:#f4f4f5;--bg3:#e4e4e7;
+  --border:#e4e7ec;--border2:#d4d8de;
+  --accent:#006FEE;--accent2:#006FEE;--accent3:#f5a524;--accent4:#7828c8;
+  --warn:#f5a524;--danger:#f31260;--success:#17c964;
+  --text1:#11181c;--text2:#3f3f46;--text3:#71717a;
   --font-mono:'JetBrains Mono',monospace;--font-display:'Syne',sans-serif;
+  --r-sm:8px;--r-md:12px;--r-lg:14px;
+  --sh-sm:0 1px 2px 0 rgb(0 0 0 / .05);
+  --sh-md:0 4px 14px 0 rgb(0 0 0 / .10);
+  --sh-lg:0 8px 30px 0 rgb(0 0 0 / .12);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg0);color:var(--text1);font-family:var(--font-mono);font-size:13px;line-height:1.5;min-height:100vh;overflow-x:hidden}
@@ -257,6 +261,40 @@ body{font-size:15px;line-height:1.62}
 .boot-input,.boot-btn{font-size:14px}
 @media(max-width:1200px){.stat-grid{grid-template-columns:repeat(3,1fr)}.sidebar{width:220px}}
 @media(max-width:900px){.stat-grid{grid-template-columns:repeat(2,1fr)}.three-col-auto,.two-col{grid-template-columns:1fr}.sidebar{width:205px}.data-table{min-width:760px}}
+/* ═══ v3.14.0-UI1：HeroUI 风格覆写层（Inter 字体 / 12px 圆角 / 柔和阴影 / 焦点环 / 现代组件细节）═══ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+body{font-family:'Inter','JetBrains Mono',-apple-system,sans-serif;letter-spacing:.1px}
+.btn{border-radius:var(--r-md);font-weight:600;font-family:inherit;box-shadow:var(--sh-sm);transition:box-shadow .15s,transform .05s;border:1px solid transparent}
+.btn:hover{box-shadow:var(--sh-md)}
+.btn:active{transform:scale(.98)}
+.btn:focus-visible,.form-input:focus-visible,.form-select:focus-visible{outline:2px solid rgb(0 111 238 / .45);outline-offset:1px}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-secondary{background:#fff;border:1px solid var(--border);color:var(--text1)}
+.btn-secondary:hover{background:var(--bg2)}
+.panel{border-radius:var(--r-lg);box-shadow:var(--sh-sm);border:1px solid var(--border);transition:box-shadow .15s}
+.panel:hover{box-shadow:var(--sh-md)}
+.card-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.item-card{border-radius:var(--r-lg);border:1px solid var(--border);box-shadow:var(--sh-sm);transition:box-shadow .15s,transform .1s}
+.item-card:hover{box-shadow:var(--sh-md);transform:translateY(-1px)}
+.nav-item{border-radius:var(--r-md);margin:1px 4px;font-family:inherit;transition:background .12s}
+.nav-item.active{background:rgb(0 111 238 / .08);color:var(--accent);font-weight:600}
+.nav-item:hover:not(.active){background:var(--bg2)}
+.sidebar-label{letter-spacing:1.2px}
+.topbar-user{border-radius:var(--r-md)}
+.form-input,.form-select,textarea.form-input{border-radius:var(--r-md);border:1px solid var(--border);font-family:inherit;transition:border-color .12s,box-shadow .12s}
+.form-input:focus,.form-select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgb(0 111 238 / .15)}
+.stat-card{border-radius:var(--r-lg);box-shadow:var(--sh-sm);border:1px solid var(--border);transition:box-shadow .15s}
+.stat-card:hover{box-shadow:var(--sh-md)}
+.stat-value{font-weight:800;letter-spacing:-.5px}
+.sev-badge,.status-badge,.cve-tag{border-radius:999px;font-weight:600}
+.data-table{border-radius:var(--r-lg);overflow:hidden}
+.data-table thead th{background:var(--bg2);font-weight:600;letter-spacing:.3px}
+.data-table tbody tr:hover{background:rgb(0 111 238 / .04)}
+.tab-row .tab{border-radius:var(--r-sm);margin:2px;font-family:inherit}
+.tab.active{background:rgb(0 111 238 / .08)}
+.modal-box{border-radius:var(--r-lg);box-shadow:var(--sh-lg)}
+.toast{border-radius:var(--r-md);box-shadow:var(--sh-md);font-family:inherit}
+.logo-badge{border-radius:999px;font-family:inherit}
 </style>
 </head>
 <body>
@@ -288,7 +326,7 @@ body{font-size:15px;line-height:1.62}
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.13.0</div>
+    <div class="logo-badge">v3.14.0-UI1</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -336,6 +374,11 @@ body{font-size:15px;line-height:1.62}
       <div class="nav-item" onclick="nav('tokens',this)"><i class="ti ti-coins ni"></i>Token 用量</div>
       <div class="nav-item" onclick="nav('audit',this)"><i class="ti ti-shield-check ni"></i>审计日志</div>
       <div class="nav-item" onclick="nav('history',this)"><i class="ti ti-history ni"></i>扫描历史<span class="nav-badge nb-green" id="badgeHistory">0</span></div>
+    </div>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section">
+      <div class="sidebar-label">源码审计</div>
+      <div class="nav-item" onclick="nav('caudit',this)"><i class="ti ti-file-search ni"></i>源码审计</div>
     </div>
     <div class="sidebar-divider"></div>
     <div class="sidebar-section">
@@ -767,7 +810,7 @@ function render() {
     chains:pgChains,c2:pgC2,webshells:pgWebshells,terminal:pgTerminal,
     knowledge:pgKnowledge,skills:pgSkills,tasks:pgTasks,ai:pgAI,
     audit:pgAudit,history:pgHistory,notifications:pgNotifications,settings:pgSettings,
-    assets:pgAssets,bots:pgBots,approvals:pgApprovals,users:pgUsers,tokens:pgTokens,components:pgComponents,tools:pgTools,agents:pgAgents};
+    assets:pgAssets,bots:pgBots,approvals:pgApprovals,users:pgUsers,tokens:pgTokens,components:pgComponents,tools:pgTools,agents:pgAgents,caudit:pgCodeAudit};
   (pages[ST.page]||pgDashboard)();
 }
 
@@ -1968,7 +2011,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.13.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.14.0-UI1'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -2966,6 +3009,124 @@ async function deleteAgent(aid) {
   const d = await api('/agents/'+aid, {method:'DELETE'});
   if (d?.deleted) { toast('已删除','info'); loadAgents(); }
   else toast(d?.error || '删除失败','err');
+}
+
+/* ═══════════════════════ v3.14 源码审计（自然语言 → 计划 → 异步审计 → 可视化） ═══════════════════════ */
+let caPlan = null, caPollTimer = null;
+function pgCodeAudit() {
+  document.getElementById('mainArea').innerHTML = `
+  <div class="page-header">
+    <div><div class="page-title">源码审计</div>
+    <div class="page-subtitle">自然语言描述审计需求 → AI 生成扫描计划 → 异步审计 → 可视化发现（引擎：OpenCodeReview CLI，未安装时内置演示引擎）</div></div>
+  </div>
+  <div class="content" style="padding-bottom:40px">
+    <div class="two-col">
+      <div class="panel"><div class="panel-header"><div class="panel-title">📝 审计需求</div></div>
+        <div style="padding:14px 16px">
+          <div class="form-group"><label class="form-label">自然语言需求</label>
+            <textarea class="form-input" id="caReq" rows="3" style="min-height:70px" placeholder="如：重点审计用户模块的越权与 SQL 注入，以及硬编码密钥"></textarea></div>
+          <div class="form-group"><label class="form-label">仓库路径（留空 = 演示目标仓库）</label>
+            <input class="form-input" id="caRepo" placeholder="/opt/repo 或 C:\\path\\repo"></div>
+          <button class="btn btn-primary" onclick="caGenPlan()"><i class="ti ti-wand"></i>生成扫描计划</button>
+        </div>
+        <div id="caPlanBox" style="padding:0 16px 14px"></div>
+      </div>
+      <div class="panel"><div class="panel-header"><div class="panel-title">📊 审计作业</div></div>
+        <div id="caJobBox" style="padding:14px 16px;color:var(--text3);font-size:11px">尚未发起审计作业</div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:12px"><div class="panel-header"><div class="panel-title">🗂 历史作业</div></div>
+      <div id="caHistory">加载中…</div></div>
+  </div>`;
+  caLoadHistory();
+}
+async function caGenPlan() {
+  const requirement = document.getElementById('caReq').value.trim();
+  if (!requirement) { toast('请输入审计需求','err'); return; }
+  const d = await api('/code-audit/plan', {method:'POST', body: JSON.stringify({
+    repo_path: document.getElementById('caRepo').value.trim(), requirement })});
+  if (!d) return;
+  caPlan = d.plan;
+  document.getElementById('caPlanBox').innerHTML = `
+    <div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;background:var(--bg0)">
+      <div style="font-size:10px;color:var(--text3);margin-bottom:4px">AI 计划解读</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:8px">${esc(caPlan.rationale||'')}</div>
+      ${(caPlan.tasks||[]).map((t,i)=>`<div style="font-size:10.5px;color:var(--text1);padding:3px 0">
+        ${i+1}. ${esc(t.name)} <span class="cve-tag">${esc(t.path||'整仓')}</span></div>`).join('')}
+      <div style="font-size:10px;color:var(--text3);margin-top:6px">排除：${esc(caPlan.exclude||'')}</div>
+      <button class="btn btn-primary" style="margin-top:10px" onclick="caStartJob()">✅ 确认并启动审计</button>
+    </div>`;
+  toast(`计划已生成：${caPlan.tasks?.length||0} 个任务`,'ok');
+}
+async function caStartJob() {
+  const requirement = document.getElementById('caReq').value.trim();
+  const d = await api('/code-audit/jobs', {method:'POST', body: JSON.stringify({
+    repo_path: document.getElementById('caRepo').value.trim(), requirement, plan: caPlan })});
+  if (!d?.job_id) { toast('启动失败','err'); return; }
+  toast('审计作业已启动','ok');
+  caPoll(d.job_id);
+  caLoadHistory();
+}
+async function caPoll(jobId) {
+  if (caPollTimer) clearTimeout(caPollTimer);
+  const j = await api('/code-audit/jobs/' + jobId);
+  if (!j) return;
+  caRenderJob(j);
+  if (['pending','planning','running'].includes(j.status)) {
+    caPollTimer = setTimeout(()=>caPoll(jobId), 1500);
+  } else {
+    caLoadHistory();
+  }
+}
+function caRenderJob(j) {
+  const sev = {critical:{c:'sev-crit',n:'严重'},high:{c:'sev-high',n:'高危'},medium:{c:'sev-med',n:'中危'},low:{c:'sev-low',n:'低危'}};
+  const r = j.result;
+  const stats = r ? `
+    <div class="stat-grid" style="margin-bottom:10px">
+      <div class="stat-card sc-teal"><div class="stat-label">发现总数</div><div class="stat-value">${r.comments?.length||0}</div><div class="stat-sub">${r.engine==='ocr'?'OpenCodeReview':'演示引擎'}</div></div>
+      ${Object.entries(r.severity_count||{}).map(([k,v])=>`<div class="stat-card ${k==='critical'?'sc-red':k==='high'?'sc-orange':k==='low'?'sc-blue':'sc-teal'}"><div class="stat-label">${sev[k]?.n||k}</div><div class="stat-value">${v}</div><div class="stat-sub">${k}</div></div>`).join('')}
+    </div>` : '';
+  const table = r ? `
+    <table class="data-table"><thead><tr><th>严重度</th><th>类别</th><th>文件:行</th><th>任务</th><th>发现</th><th>修复建议</th></tr></thead><tbody>
+    ${(r.comments||[]).slice(0,50).map(c=>`<tr>
+      <td><span class="sev-badge ${sev[c.severity]?.c||'sev-low'}">${sev[c.severity]?.n||c.severity}</span></td>
+      <td style="font-size:10.5px">${esc(c.category)}</td>
+      <td style="font-family:Consolas,monospace;font-size:10px;color:var(--accent)">${esc(c.path)}:${c.startLine??'-'}</td>
+      <td style="font-size:10px;color:var(--text3)">${esc(c.task||'')}</td>
+      <td style="max-width:320px;font-size:10.5px">${esc(c.content)}</td>
+      <td style="max-width:200px;font-size:10px;color:var(--text3)">${esc(c.suggestionCode||'')}</td>
+    </tr>`).join('')}
+    </tbody></table>` : '';
+  const logs = (j.logs||[]).slice(-12).map(l=>`<div class="t-line"><span class="t-msg">${esc(l)}</span></div>`).join('');
+  const statusCn = {pending:'排队中',planning:'解析计划',running:'审计中',done:'✅ 完成',failed:'❌ 失败',interrupted:'已中断'};
+  document.getElementById('caJobBox').innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+      <span class="status-badge ${j.status==='done'?'sb-blue':j.status==='failed'?'sb-danger':j.status==='running'?'sb-orange':'sb-warn'}">${statusCn[j.status]||j.status}</span>
+      <span class="cve-tag">${esc(j.id)}</span>
+      <span style="font-size:10px;color:var(--text3)">${esc(j.requirement||'')}</span>
+    </div>
+    ${j.error?`<div style="color:var(--danger);font-size:11px;margin-bottom:8px">${esc(j.error)}</div>`:''}
+    ${stats}${table}
+    <div class="terminal" style="max-height:160px;overflow-y:auto;margin-top:10px">${logs}</div>`;
+}
+async function caLoadHistory() {
+  const jobs = await api('/code-audit/jobs');
+  document.getElementById('caHistory').innerHTML = `
+    <table class="data-table"><thead><tr><th>作业</th><th>需求</th><th>状态</th><th>发现</th><th>引擎</th><th>时间</th><th>操作</th></tr></thead><tbody>
+    ${(jobs||[]).map(j=>`<tr>
+      <td><span class="cve-tag">${esc(j.id)}</span></td>
+      <td style="max-width:300px">${esc(j.requirement||'')}</td>
+      <td><span class="sev-badge ${j.status==='done'?'sev-low':j.status==='failed'?'sev-crit':'sev-high'}">${esc(j.status)}</span></td>
+      <td>${j.result?.comments?.length ?? '—'}</td>
+      <td style="font-size:10px;color:var(--text3)">${j.result?.engine||'—'}</td>
+      <td style="font-size:10px;color:var(--text3)">${(j.created_at||'').slice(5,16).replace('T',' ')}</td>
+      <td><button class="btn btn-sm btn-secondary" onclick="caShowJob('${esc(j.id)}')">查看</button></td>
+    </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:20px">暂无审计作业</td></tr>'}
+    </tbody></table>`;
+}
+async function caShowJob(jobId) {
+  const j = await api('/code-audit/jobs/' + jobId);
+  if (j) { caRenderJob(j); document.getElementById('caJobBox').scrollIntoView({behavior:'smooth'}); }
 }
 
 /* ═══════════════════════════ 初始化 ════════════════════════════════════════ */
