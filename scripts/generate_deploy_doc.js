@@ -180,21 +180,22 @@ children.push(p("LinkSec·AutoTest AI 是一套自动化渗透测试平台，对
 children.push(p("平台在安全能力之外还提供项目、攻击链、C2 会话、WebShell 管理、知识库、技能包、任务管理、审计日志、机器人通知等辅助模块，面向授权红队与安全评估场景。"));
 children.push(h2("1.2　系统架构"));
 children.push(p("平台采用「前后端分离」架构："));
-children.push(bullet("后端：Flask REST API（Python 3.10+），核心为扫描引擎 scanner.py（真实调用 Kali 工具链）与 AI 分析模块 ai_analyst.py（对接 Anthropic Claude API）。"));
-children.push(bullet("前端：全中文单页应用（public/index.html），由 Nginx 提供静态文件服务，并通过反向代理访问后端 API。"));
-children.push(bullet("部署：支持 Kali Linux 直接部署（前后端均在本机）与 Docker 容器化部署（backend 使用 kalilinux/kali-rolling 镜像，frontend 使用 nginx:alpine 镜像）。"));
-children.push(p("端口约定：前端 80，后端 5000。Docker 模式后端使用 network_mode: host 并授予 NET_RAW / NET_ADMIN 能力，以保证 nmap SYN 扫描与内网扫描可用。"));
+children.push(bullet("后端：Go 单二进制（goserver/，v4.0.0），核心为扫描引擎（os/exec 真实调用 Kali 工具链）、无状态签名 token 的 RBAC、AI 编排与报告导出；数据层支持 SQLite（与旧版 linksec.db 同构直读）与 Postgres（LINKSEC_PG_DSN 自动切换）双后端。"));
+children.push(bullet("前端：全中文单页应用（public/index.html），由 Nginx 提供静态文件服务，并通过反向代理访问后端 API（与后端语言无关，v4.0 前端零改动）。"));
+children.push(bullet("兼容基线：Python 版后端（backend/）保留用于对照与过渡，与 Go 版 API 契约一致、可同机并存。"));
+children.push(p("端口约定：前端 80；Go 后端默认 127.0.0.1:15001（LINKSEC_GO_ADDR，测试版），替换 Python 版时将 Nginx 反代指向 15001 即可；Python 基线版后端为 5000/15000。进程以非 root 服务用户运行并授予 NET_RAW / NET_ADMIN 能力，保证 nmap SYN 扫描可用。"));
 children.push(h2("1.3　部署方式总览"));
 children.push(table(
   ["部署方式", "适用场景", "特点"],
   [
-    ["Kali Linux 直接部署", "已有 Kali 环境，追求最大可控性", "推荐；工具链复用本机，无需容器"],
-    ["Docker 容器化部署", "宿主机非 Kali 或需快速拉起", "一键构建，隔离性好；首次构建 5–10 分钟"],
+    ["Go 单二进制部署（v4.0.0 推荐）", "生产与验收环境", "sudo bash deploy-go/install.sh 一键安装；无 venv/gunicorn；SQLite/Postgres 双后端"],
+    ["Kali/Ubuntu 手工部署", "已有工具链环境、需自定义", "手工构建二进制 + systemd/Nginx 装配"],
+    ["Docker 容器化部署（Python 基线）", "兼容旧版与对照环境", "沿用 v3.x Docker 栈，作为过渡期对照基线"],
   ],
-  [2600, 3200, 3200]
+  [2800, 3200, 3000]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v4.0.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.0.0（后端·Go，界面 v3.14.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -216,54 +217,55 @@ children.push(h3("2.1.2　软件要求"));
 children.push(table(
   ["方式", "软件要求"],
   [
-    ["Kali 直接部署", "Kali Linux 2023.x+、Python 3.10+、root 权限（nmap SYN 扫描需要）"],
-    ["Docker 部署", "Docker 20.x+、Docker Compose 2.x+、运行 Docker 的宿主机需 root/sudo"],
+    ["Go 单二进制部署", "任意 Linux（Kali/Ubuntu/Debian）；构建期需 Go 1.23+，运行期零依赖（纯静态二进制）"],
+    ["Kali/Ubuntu 手工部署", "同上 + Nginx + systemd"],
+    ["Docker 部署（Python 基线）", "Docker 20.x+、Docker Compose 2.x+（过渡期对照用）"],
   ],
   [2200, 6800]
 ));
-children.push(warn("nmap SYN 扫描（-sS）必须以 root 身份运行（需要原始套接字）。非 root 环境下将自动降级为 TCP Connect 扫描；Docker 模式已通过 cap_add 授予 NET_RAW / NET_ADMIN 能力。"));
+children.push(warn("nmap SYN 扫描（-sS）必须以 root 或具备 CAP_NET_RAW/CAP_NET_ADMIN 能力的用户运行。Go 版 systemd 服务以非 root 用户 linksec-go 运行并授予上述能力（见 deploy-go/linksec-go.service）。"));
 
-children.push(h2("2.2　方式一：Kali Linux 直接部署（推荐）"));
-children.push(h3("2.2.1　安装工具链"));
+children.push(h2("2.2　方式一：Go 单二进制部署（v4.0.0 推荐）"));
+children.push(h3("2.2.1　安装工具链与 Go 工具链"));
 children.push(...code([
   "# Kali 通常已自带大部分工具，按需安装补充",
-  "sudo apt update && sudo apt install -y nmap masscan nikto hydra enum4linux whatweb gobuster smbclient curl nuclei python3-pip nginx",
+  "sudo apt update && sudo apt install -y nmap masscan nikto hydra enum4linux whatweb gobuster smbclient curl nuclei nginx golang-go",
 ]));
 children.push(h3("2.2.2　更新 nuclei 模板"));
 children.push(...code([
   "nuclei -update-templates",
 ]));
-children.push(h3("2.2.3　安装 Python 依赖"));
-children.push(...code([
-  "cd linksec/backend",
-  "pip3 install -r requirements.txt --break-system-packages",
-]));
-children.push(h3("2.2.4　配置环境变量（可选，用于启用真实 AI）"));
+children.push(h3("2.2.3　一键安装 Go 后端（构建单二进制 + systemd 服务）"));
 children.push(...code([
   "cd linksec",
-  "cp .env.example .env",
-  "nano .env   # 填入 ANTHROPIC_API_KEY=sk-ant-xxx，不填则使用内置模拟分析模式",
+  "sudo bash deploy-go/install.sh",
 ]));
-children.push(h3("2.2.5　启动后端（需 root）"));
+children.push(note("脚本自动完成：创建服务用户 linksec-go → CGO_ENABLED=0 构建纯静态二进制 → 写入 /etc/linksec-go.env → 注册并启动 linksec-go.service（默认 127.0.0.1:15001）。"));
+children.push(h3("2.2.4　配置环境变量（/etc/linksec-go.env）"));
 children.push(...code([
-  "# 开发调试模式",
-  "sudo python3 app.py",
-  "",
-  "# 生产模式（推荐）",
-  "sudo gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app",
+  "# 生产：切换为 Postgres（存在 LINKSEC_PG_DSN 即自动启用）",
+  "LINKSEC_PG_DSN=postgres://linksec:pass@127.0.0.1:5432/linksec",
+  "# 或保持 SQLite（与旧版 linksec.db 同构，可直接互读）",
+  "LINKSEC_DB=/var/lib/linksec-go/linksec-go.db",
+  "# token 签名密钥（不设置则首次启动生成并持久化）",
+  "LINKSEC_SECRET=change-me",
+  "# LLM 供应商（LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL/LLM_THINKING）",
+  "sudo systemctl restart linksec-go",
 ]));
-children.push(h3("2.2.6　部署前端"));
+children.push(h3("2.2.5　部署前端（Nginx 反代）"));
 children.push(...code([
   "sudo mkdir -p /var/www/linksec",
   "sudo cp frontend/public/index.html /var/www/linksec/",
   "sudo cp docker/nginx-local.conf /etc/nginx/conf.d/linksec.conf",
+  "# 将 proxy_pass 指向 127.0.0.1:15001（Go 后端）",
   "sudo nginx -s reload",
 ]));
-children.push(h3("2.2.7　访问平台"));
+children.push(h3("2.2.6　访问平台"));
 children.push(...code(["# 浏览器打开", "http://localhost"]));
-children.push(note("nginx-local.conf 中后端反代地址为 127.0.0.1:5000，适用于前后端同机部署。若后端与前端分机部署，需将 proxy_pass 改为后端实际 IP。"));
+children.push(note("替换 Python 版时：仅需将 Nginx proxy_pass 从 15000 改为 15001（或把 LINKSEC_GO_ADDR 改为 127.0.0.1:15000），前端与数据零改动。SQLite 模式下 Go 版可直接读取 Python 版 linksec.db。"));
 
-children.push(h2("2.3　方式二：Docker 容器化部署"));
+children.push(h2("2.3　方式二：Docker 容器化部署（Python 基线，过渡期）"));
+children.push(note("v4.0.0 起推荐使用 Go 单二进制部署（2.2）。本节 Docker 栈对应 Python 基线版，用于过渡期对照与回退；两版 API 契约一致、可并存。"));
 children.push(h3("2.3.1　复制环境变量"));
 children.push(...code([
   "cd linksec",
@@ -284,26 +286,29 @@ children.push(...code([
 children.push(h3("2.3.4　访问平台"));
 children.push(...code(["# 浏览器打开", "http://localhost"]));
 
-children.push(h2("2.4　环境变量说明"));
+children.push(h2("2.4　环境变量说明（Go 后端）"));
 children.push(table(
   ["变量", "必填", "默认值", "说明"],
   [
-    ["ANTHROPIC_API_KEY", "否", "（空）", "Claude API 密钥；填写后启用真实 AI 分析，否则使用内置模拟模式"],
-    ["FLASK_ENV", "否", "production", "Flask 运行环境"],
-    ["LINKSEC_DB", "否", "backend/data/linksec.db", "SQLite 数据快照路径（v3.3 持久化）"],
+    ["LINKSEC_GO_ADDR", "否", "127.0.0.1:15001", "监听地址；替换 Python 版时改 127.0.0.1:15000"],
+    ["LINKSEC_PG_DSN", "否", "（空）", "Postgres DSN；存在即启用 Postgres 后端，否则 SQLite"],
+    ["LINKSEC_DB", "否", "./data/linksec-go.db", "SQLite 文件路径（与 Python 版 linksec.db 同构互读）"],
+    ["LINKSEC_SECRET", "否", "自动生成并持久化", "token 签名密钥"],
+    ["LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL / LLM_THINKING", "否", "（空）", "LLM 供应商配置（与 Python 版 v3.9+ 一致；未配置时 mock 分析）"],
   ],
-  [2600, 900, 1800, 3700]
+  [2800, 900, 2200, 3000]
 ));
-children.push(note("AI 引擎默认运行在「模拟模式」，无需联网即可演示。真实 AI 模式调用模型 claude-sonnet-4，需要有效的 Anthropic API Key。"));
+children.push(note("AI 引擎默认运行在「模拟模式」，无需联网即可演示。真实 LLM 供应商接入（openai_compatible/anthropic 协议）在后续迭代补齐。"));
+children.push(p("Python 基线版环境变量（过渡期）：ANTHROPIC_API_KEY、FLASK_ENV、LINKSEC_DB，见附录 A 附注。"));
 
 children.push(h2("2.5　部署验证与验收清单"));
 children.push(table(
   ["检查项", "验证方法", "预期结果"],
   [
-    ["后端健康检查", "curl http://localhost:5000/api/health", "返回 {status:online, version:3.2.1…}"],
+    ["Go 后端健康检查", "curl http://127.0.0.1:15001/api/health", "返回 {status:online, version:4.0.0, platform:…(Go)}"],
     ["前端可访问", "浏览器打开 http://localhost", "出现中文登录/仪表盘页面"],
     ["API 反代正常", "浏览器打开 http://localhost/api/dashboard", "返回面板统计 JSON"],
-    ["工具可用性", "页面「设置/健康」或 /api/health", "各工具状态为可用/不可用列表"],
+    ["数据持久化", "重启 linksec-go 后重新登录", "用户/角色/扫描/设置/审计完整恢复"],
     ["AI 分析（模拟）", "发起一次 AI 分析请求", "返回 mock 分析结果"],
   ],
   [2200, 3400, 3400]
@@ -317,125 +322,105 @@ children.push(h2("3.1　常见问题速查表"));
 children.push(table(
   ["症状", "可能原因", "解决方案"],
   [
-    ["nmap SYN 扫描报错或无结果", "非 root 运行 / 缺少 NET_RAW 能力", "以 root 运行；Docker 模式确认 cap_add 含 NET_RAW/NET_ADMIN"],
-    ["页面能打开但 API 无响应", "后端未启动 / 反代地址错误", "检查 5000 端口监听；核对 nginx proxy_pass 地址"],
+    ["nmap SYN 扫描报错或无结果", "非特权运行 / 缺少 NET_RAW 能力", "确认 linksec-go.service 的 AmbientCapabilities 含 NET_RAW/NET_ADMIN"],
+    ["页面能打开但 API 无响应", "Go 后端未启动 / 反代地址错误", "systemctl status linksec-go；核对 nginx proxy_pass 是否指向 15001"],
     ["80 端口被占用", "已有 Web 服务", "停止占用进程或修改 nginx listen 端口"],
     ["nuclei 模板找不到", "模板未更新 / 路径错误", "执行 nuclei -update-templates；检查 nuclei_templates 路径"],
     ["弱口令爆破无结果", "rockyou.txt 未解压 / 路径错误", "cd /usr/share/wordlists && gunzip rockyou.txt.gz"],
-    ["AI 分析返回 mock", "未配置 ANTHROPIC_API_KEY", "在 .env 中填写有效 Key 并重启后端"],
-    ["Docker 构建失败", "外网受限 / GitHub API 超时", "重试；nuclei 下载失败会自动跳过，不影响启动"],
+    ["AI 分析返回 mock", "未配置 LLM 供应商", "在 /etc/linksec-go.env 配置 LLM_PROVIDER/LLM_API_KEY 并重启"],
+    ["重启后 token 失效/需重新登录", "LINKSEC_SECRET 变化", "固定 LINKSEC_SECRET 或保持默认（自动持久化到 DB）"],
     ["扫描超时中断", "timeout_seconds 默认 600s", "调大超时或改用快速侦察模式"],
-    ["重启后数据丢失", "数据存储为内存态", "见 4.4 数据存储说明，生产需接入持久化存储"],
+    ["扫描状态为 failed", "工具缺失未实际执行", "进入「工具巡检」页修复缺失工具后重试（v3.12 门槛语义）"],
   ],
   [2500, 2900, 3600]
 ));
 
 children.push(h2("3.2　日志定位方法"));
-children.push(h3("3.2.1　Kali 直接部署"));
+children.push(h3("3.2.1　Go 后端（systemd）"));
 children.push(...code([
-  "# 后端（前台运行时直接输出到终端）",
-  "sudo gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app --access-logfile - --error-logfile -",
-  "",
-  "# Nginx 错误日志",
+  "sudo journalctl -u linksec-go -f          # 实时日志",
+  "sudo journalctl -u linksec-go -n 100      # 最近 100 行",
+  "sudo systemctl status linksec-go          # 服务状态",
+]));
+children.push(h3("3.2.2　Nginx 日志"));
+children.push(...code([
   "sudo tail -f /var/log/nginx/error.log",
   "sudo tail -f /var/log/nginx/access.log",
 ]));
-children.push(h3("3.2.2　Docker 部署"));
+children.push(h3("3.2.3　Python 基线版（过渡期）"));
 children.push(...code([
   "sudo docker compose logs -f backend",
   "sudo docker compose logs -f frontend",
-  "sudo docker exec -it linksec-backend bash   # 进入后端容器排查",
 ]));
 children.push(h2("3.3　网络与权限问题排查"));
-children.push(step(1, "确认端口监听：ss -lntp | grep -E ':(80|5000)'（本机）或 docker ps。"));
-children.push(step(2, "确认防火墙放行：sudo ufw status（若启用，放行 80/5000）。"));
-children.push(step(3, "确认 SELinux/AppArmor 未拦截：sudo aa-status。"));
-children.push(step(4, "确认容器能力：docker inspect linksec-backend 查看 CapAdd 是否含 NET_RAW/NET_ADMIN。"));
+children.push(step(1, "确认端口监听：ss -lntp | grep -E ':(80|15001|15000)'（本机）或 docker ps。"));
+children.push(step(2, "确认防火墙放行：sudo ufw status（若启用，放行 80）。"));
+children.push(step(3, "确认能力授予：systemctl show linksec-go -p AmbientCapabilities（应含 NET_RAW NET_ADMIN）。"));
 children.push(h2("3.4　健康检查与诊断命令"));
 children.push(...code([
-  "curl http://localhost:5000/api/health          # 后端健康",
-  "curl http://localhost:5000/api/dashboard      # 面板统计",
+  "curl http://127.0.0.1:15001/api/health         # Go 后端健康（version 4.0.0）",
   "curl http://localhost/api/health              # 经 Nginx 反代",
-  "ss -lntp | grep -E ':(80|5000)'               # 端口监听",
-  "systemctl status nginx                        # Nginx 状态",
+  "ss -lntp | grep -E ':(80|15001)'              # 端口监听",
+  "systemctl status nginx linksec-go             # 服务状态",
 ]));
-children.push(note("后端 /api/health 接口会返回各扫描工具（nmap/nuclei/nikto/hydra 等）的可用性检测结果，可作为排查工具链缺失的首要入口。"));
+children.push(note("后端 /api/health 会返回 version 与 platform（Go）；工具可用性见 /api/tools/status（13 工具巡检）。"));
 
 children.push(pageBreak());
 
 // ===== 第四章 运维维护 =====
 children.push(h1("第四章　运维维护"));
 children.push(h2("4.1　日常巡检"));
-children.push(bullet("每日：确认后端 /api/health 返回 online，检查容器/进程存活。"));
+children.push(bullet("每日：确认后端 /api/health 返回 online（version 4.0.0），systemctl status linksec-go 正常。"));
 children.push(bullet("每周：查看扫描任务列表与审计日志，清理过期任务。"));
 children.push(bullet("每月：执行 nuclei -update-templates 更新漏洞模板；apt update 更新工具链。"));
 children.push(h2("4.2　升级与更新"));
 children.push(h3("4.2.1　更新漏洞模板与工具链"));
 children.push(...code([
-  "# Kali 直接部署",
   "sudo apt update && sudo apt upgrade -y",
   "nuclei -update-templates",
-  "",
-  "# Docker 部署（重新构建镜像）",
-  "sudo docker compose build --no-cache backend",
-  "sudo docker compose up -d",
 ]));
-children.push(h3("4.2.2　升级平台代码"));
+children.push(h3("4.2.2　升级平台代码（Go 后端）"));
 children.push(...code([
-  "# 拉取新版本代码后：",
-  "# Kali 直接部署",
-  "cd linksec/backend && pip3 install -r requirements.txt --break-system-packages",
-  "sudo systemctl restart gunicorn   # 或重启对应进程",
+  "# 拉取新版本代码后重新执行安装脚本（单二进制替换，秒级完成）",
+  "sudo bash deploy-go/install.sh",
   "",
-  "# Docker 部署",
-  "sudo docker compose up -d --build",
+  "# 或手工构建替换：",
+  "cd goserver && CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /opt/linksec-go/linksec-go ./cmd/linksec",
+  "sudo systemctl restart linksec-go",
 ]));
+children.push(note("Go 版升级即替换单二进制并重启服务；数据在 SQLite/Postgres 中，不随升级丢失。"));
 children.push(h2("4.3　备份与恢复"));
-children.push(p("平台当前将扫描任务、漏洞、项目、攻击链、审计日志等数据保存在后端进程内存中，重启即丢失。生产环境建议："));
-children.push(bullet("在 app.py 中将内存存储（_projects、_vulns_db、_scan 等）替换为 SQLite/PostgreSQL 持久化（代码中已标注“生产请换 SQLite/PostgreSQL”）。"));
-children.push(bullet("定期导出渗透报告（POST /api/ai/report/:id）作为扫描结果的离线留存。"));
-children.push(bullet("对 .env 中的 API Key 等敏感配置做备份与访问控制。"));
+children.push(p("v4.0.0 起数据全部持久化（SQLite 文件或 Postgres），不再依赖进程内存："));
+children.push(bullet("SQLite 模式：备份 /var/lib/linksec-go/linksec-go.db（含 WAL 文件）；恢复时停服替换文件后重启。"));
+children.push(bullet("Postgres 模式：pg_dump linksec > backup.sql；恢复用 psql 导入。"));
+children.push(bullet("定期导出渗透报告（报告四格式导出）作为扫描结果的离线留存。"));
+children.push(bullet("对 /etc/linksec-go.env 中的密钥等敏感配置做备份与访问控制（文件权限 600）。"));
 children.push(h2("4.4　安全加固建议"));
-children.push(bullet("平台不内置用户认证，务必仅在内网或受控环境部署，禁止直接暴露公网。"));
+children.push(bullet("平台内置 RBAC 登录保护（admin/operator/viewer + 自定义角色），务必修改默认口令并仅在内网或受控环境部署。"));
 children.push(bullet("在 Nginx 上增加访问控制（IP 白名单、HTTP Basic Auth）与 HTTPS（TLS）。"));
-children.push(bullet("限制 C2 会话、WebShell、终端执行等高危模块的访问范围。"));
-children.push(bullet("审计日志定期归档，便于追踪操作行为。"));
-children.push(h2("4.5　启停与进程管理（systemd 示例）"));
-children.push(p("以 systemd 管理后端服务（Kali 直接部署），创建 /etc/systemd/system/linksec.service："));
+children.push(bullet("C2 会话、WebShell、终端等高危模块默认收敛关闭（v3.10/v3.13），确需使用时由管理员在系统设置显式开启。"));
+children.push(bullet("审计日志定期归档，便于追踪操作行为；Webhook 通道内置 SSRF 防护。"));
+children.push(h2("4.5　启停与进程管理（Go 后端 systemd）"));
+children.push(p("deploy-go/install.sh 已自动生成 /etc/systemd/system/linksec-go.service（非 root 用户 + NET_RAW/NET_ADMIN 能力 + 自动重启）。常用命令："));
 children.push(...code([
-  "[Unit]",
-  "Description=LinkSec AutoTest AI Backend",
-  "After=network.target",
-  "",
-  "[Service]",
-  "WorkingDirectory=/opt/linksec/backend",
-  "ExecStart=/usr/bin/gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app",
-  "Restart=on-failure",
-  "User=root",
-  "",
-  "[Install]",
-  "WantedBy=multi-user.target",
+  "sudo systemctl status linksec-go      # 状态",
+  "sudo systemctl restart linksec-go     # 重启",
+  "sudo systemctl stop linksec-go        # 停止",
+  "sudo journalctl -u linksec-go -n 50   # 最近日志",
 ]));
-children.push(...code([
-  "sudo systemctl daemon-reload",
-  "sudo systemctl enable --now linksec",
-  "sudo systemctl status linksec",
-]));
+children.push(p("Python 基线版（过渡期）沿用 Docker 栈：sudo docker compose restart backend。"));
 
 children.push(pageBreak());
 
 // ===== 第五章 性能调优 =====
 children.push(h1("第五章　性能调优"));
-children.push(h2("5.1　后端（gunicorn）调优"));
-children.push(p("gunicorn 默认配置为 2 worker / 4 thread。可根据宿主机核数调整："));
-children.push(bullet("worker 数建议为 CPU 核数 × 2 + 1（上限受内存约束）。"));
-children.push(bullet("threads 提升到 8–16 可改善并发扫描任务与 SSE 日志推送的响应。"));
-children.push(bullet("timeout 默认 600s，激进模式大网段扫描时可调至 900–1200s。"));
-children.push(...code([
-  "sudo gunicorn --bind 0.0.0.0:5000 --workers 4 --threads 8 --timeout 900 app:app",
-]));
+children.push(h2("5.1　后端（Go）调优"));
+children.push(bullet("Go 单进程天然多核并发（goroutine），无需 worker 数配置；可通过 GOMAXPROCS 控制并行度（默认=核数，通常无需调整）。"));
+children.push(bullet("并发扫描上限由 /api/settings 的 max_concurrent_scans 控制（默认 3），大内存机器可上调。"));
+children.push(bullet("扫描阶段超时由 timeout_seconds 控制（默认 600s），大网段/全端口可调 900–1200。"));
+children.push(bullet("生产数据层建议切换 Postgres（LINKSEC_PG_DSN）：多实例共享、关联查询能力与备份体系均优于 SQLite 单文件。"));
 children.push(h2("5.2　扫描引擎调优"));
-children.push(p("扫描引擎的关键参数位于 scanner.py 的 _settings 中，可通过 PUT /api/settings 动态调整："));
+children.push(p("扫描引擎参数通过 PUT /api/settings 动态调整（Go/Python 版语义一致）："));
 children.push(table(
   ["参数", "默认值", "调优建议"],
   [
@@ -449,22 +434,23 @@ children.push(table(
 children.push(note("扫描速度与隐蔽性成反比。隐匿模式（-T2 --top-ports 500）用于规避 IDS，全面/激进模式用于完整评估，请按授权范围与目标承受能力选择。"));
 children.push(h2("5.3　Nginx 调优"));
 children.push(bullet("反代已关闭 proxy_buffering 并开启 chunked_transfer_encoding，保证 SSE 实时日志推送不断流，请勿回退。"));
-children.push(bullet("proxy_read_timeout 默认 600s，与后端 timeout 保持一致，避免长扫描时连接被断开。"));
+children.push(bullet("proxy_read_timeout 与后端 timeout 保持一致，避免长扫描时连接被断开。"));
 children.push(bullet("根据并发调整 nginx worker_processes 与 worker_connections。"));
 children.push(h2("5.4　系统级调优"));
 children.push(bullet("提高文件描述符上限：ulimit -n 65535（扫描会打开大量套接字）。"));
 children.push(bullet("确保 /usr/share/wordlists 字典完整可用（rockyou.txt 需解压）。"));
 children.push(bullet("nuclei 模板保持最新，可显著提升漏洞检出率。"));
+children.push(bullet("PDF 报告中文渲染依赖系统 CJK 字体，建议安装 fonts-noto-cjk。"));
 children.push(h2("5.5　AI 引擎调优"));
-children.push(bullet("默认模拟模式零开销、无需联网；真实 AI 模式调用 claude-sonnet-4，建议在报告生成与攻击链分析场景启用，日常扫描保持模拟模式即可。"));
-children.push(bullet("AI 分析为异步调用，max_tokens 上限 1024（分析）/ 2048（报告），复杂报告可适当调大。"));
-children.push(bullet("确保 ANTHROPIC_API_KEY 配额充足，避免高并发下触发限流。"));
+children.push(bullet("默认模拟模式零开销、无需联网；配置 LLM_PROVIDER/LLM_API_KEY 启用真实分析（真实供应商协议接入在后续迭代补齐）。"));
+children.push(bullet("推理模型场景使用 LLM_THINKING=disabled 关闭深度思考，避免思考 token 挤占输出预算（KB-03 修复）。"));
+children.push(bullet("确保 LLM API 配额充足，避免高并发下触发限流；Token 台账可观察用量。"));
 
 children.push(pageBreak());
 
 // ===== 附录 A：API 接口清单 =====
 children.push(h1("附录 A　API 接口清单"));
-children.push(p("后端基础地址：http://<host>:5000（经 Nginx 反代为 http://<host>/api/...）。"));
+children.push(p("后端基础地址：Go 版 http://<host>:15001（LINKSEC_GO_ADDR），经 Nginx 反代为 http://<host>/api/...；Python 基线版为 5000/15000。两版 API 契约一致。"));
 children.push(table(
   ["方法", "路径", "说明"],
   [
@@ -629,7 +615,7 @@ children.push(...code([
   "./update.sh --force     # 强制重装当前版本",
   "./update.sh --rollback  # 回滚到上一次备份",
 ]));
-children.push(p("环境变量可覆盖：LINKSEC_UPDATE_URL（部署源地址，默认 https://134.175.131.134:8443）、LINKSEC_INSTALL_DIR（安装目录）。更新完成后按原部署方式重启（Docker：docker compose up -d --build；Kali：重启 gunicorn/systemd）。"));
+children.push(p("环境变量可覆盖：LINKSEC_UPDATE_URL（部署源地址，默认 https://134.175.131.134:8443）、LINKSEC_INSTALL_DIR（安装目录）。更新完成后按原部署方式重启（Go 版：sudo systemctl restart linksec-go；Python 基线：docker compose up -d --build 或重启 gunicorn/systemd）。"));
 children.push(h2("D.3　安全要点"));
 children.push(bullet("部署源与业务应用分离（独立端口/目录），互不影响。"));
 children.push(bullet("Nginx 仅开放 GET、禁止目录浏览、仅放行 latest.json / CHANGELOG.md / LinkSec_AutoTest_AI_*.zip 三类文件，其余路径一律拒绝；访问日志单独归档。"));
@@ -921,7 +907,7 @@ children.push(table(
     ["Markdown (.md)", "原文直出", "默认格式，附 Content-Disposition 文件名"],
     ["HTML (.html)", "轻量渲染", "适合浏览器内审阅/转发"],
     ["Word (.docx)", "python-docx", "结构化标题/列表/加粗，适合正式提交"],
-    ["PDF (.pdf)", "reportlab", "纯 Python 生成，A4 版式，无系统依赖"],
+    ["PDF (.pdf)", "reportlab（Python 版）/ freetype 图片式（Go 版 v4.0）", "Python 版 A4 版式；Go 版运行时发现系统 CJK 字体渲染，无系统依赖（建议装 fonts-noto-cjk）"],
   ],
   [2000, 2400, 4600]
 ));
