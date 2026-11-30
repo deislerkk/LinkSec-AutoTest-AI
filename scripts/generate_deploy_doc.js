@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.14.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.0.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -166,6 +166,7 @@ const toc = [
   ["附录 M", "v3.12 知识库闭环修复"],
   ["附录 N", "v3.13 小改版（收敛/自动修复/编排/demo PDF）"],
   ["附录 O", "v3.14 源码审计与 HeroUI 升级"],
+  ["附录 P", "v4.0 Go 后端（Go 化 + Postgres 里程碑）"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -193,7 +194,7 @@ children.push(table(
   [2600, 3200, 3200]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v3.14.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.0.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -577,6 +578,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v4.0.0", "后端+部署+文档", "Go 化 + Postgres 合并里程碑：goserver/ 114 路由契约对齐（前端零改动）、SQLite/Postgres 双后端、单二进制部署、四格式报告导出"],
     ["2026-11-30", "v3.14.0-UI1", "纯 UI", "HeroUI 流行设计语言升级（#006FEE 主色/Inter 字体/12px 圆角/柔和阴影/焦点环），附 Claude Desktop 接 HeroUI MCP 指南"],
     ["2026-11-30", "v3.14.0", "后端+前端+demo", "自然语言源码审计（移植 ocr-agent 编排模式：NL→计划→异步审计→可视化；ocr CLI 真实引擎 + 演示引擎降级）"],
     ["2026-11-30", "v3.13.0", "后端+前端+demo", "终端收敛+路由守卫（C2/WS/终端 403）；工具巡检自动修复全部；智能体单跑/编排中心/执行记录；demo PDF 真实生成"],
@@ -1088,6 +1090,51 @@ children.push(table(
   ],
   [4400, 4600]
 ));
+
+children.push(pageBreak());
+
+// ===== 附录 P：v4.0 Go 后端 =====
+children.push(h1("附录 P　v4.0 Go 后端（Go 化 + Postgres 合并里程碑）"));
+children.push(p("v4.0.0 交付全新 Go 后端（goserver/，约 5,300 行），与 Python 版 API 契约完全对齐——前端零改动，双后端可在同一台服务器并存迁移。"));
+children.push(h2("P.1　部署方式（单二进制）"));
+children.push(bullet("安装：sudo bash deploy-go/install.sh（构建纯静态二进制 → systemd 服务 linksec-go.service，无 venv/gunicorn）。"));
+children.push(bullet("端口：默认 127.0.0.1:15001（LINKSEC_GO_ADDR），与 Python 版 15000 并存；切换时改为 15000 并同步 Nginx 反代即可。"));
+children.push(bullet("配置：/etc/linksec-go.env——LINKSEC_PG_DSN（存在则 Postgres，否则 SQLite）、LINKSEC_DB、LINKSEC_SECRET、LLM_*。"));
+children.push(h2("P.2　存储双后端"));
+children.push(bullet("Postgres：pgx 驱动，表 kv(k text primary key, v jsonb)；生产推荐。"));
+children.push(bullet("SQLite：与 Python 版 linksec.db 同构（同一张 kv 表），可直接读取旧库——单机迁移零成本。"));
+children.push(h2("P.3　契约验收结果（2026-11-30 双后端对照实测）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["31 项 GET 端点契约对照（状态码一致）", "0 不一致"],
+    ["10 项写操作契约对照（projects/chains/knowledge/skills/tasks/assets/components/bots/roles/agents）", "0 不一致"],
+    ["审批流（approval_mode 下高危操作生成审批单 → approve/deny）", "通过"],
+    ["扫描 failed 语义 / 改密吊销 / 重启持久化恢复", "通过"],
+    ["报告四格式导出（docx 合法 OOXML、pdf 经 pypdf 校验）", "通过"],
+    ["收敛守卫（C2/WS/终端 403）与危险命令拦截", "通过"],
+    ["go vet / go build（CGO_ENABLED=0）", "通过"],
+  ],
+  [4400, 4600]
+));
+children.push(h2("P.4　已知差异备案"));
+children.push(bullet("收敛守卫顺序：终端/C2/WebShell 关闭时 Go 版直接 403；Python 版审批钩子先生成 202 审批单（函数内守卫后置）。Go 版语义更合理。"));
+children.push(bullet("PDF 中文渲染：图片式 PDF，运行时发现系统 CJK 字体（Noto Sans CJK / 文泉驿，含 TTC 首字体提取）；建议部署机安装 fonts-noto-cjk。"));
+children.push(bullet("真实 LLM 供应商接入（openai_compatible/anthropic 协议）在后续迭代补齐，当前为 mock 分析。"));
+children.push(bullet("Python 版（backend/）保留为兼容与对照基线；待 Go 版经过完整验收后，按需停用。"));
+children.push(h2("P.5　结构速览"));
+children.push(...code([
+  "goserver/",
+  "├── cmd/linksec/          入口（信号处理/优雅退出）",
+  "└── internal/",
+  "    ├── config/           环境配置",
+  "    ├── store/            SQLite（旧库同构）/ Postgres（pgx）",
+  "    ├── model/            核心数据结构",
+  "    ├── rbac/             无状态 token / scrypt / 角色 CRUD / gate",
+  "    ├── scanner/          扫描引擎（v3.12 语义）",
+  "    ├── report/           报告导出 md/html/docx/pdf",
+  "    └── httpapi/          114 路由与状态装配",
+]));
 
 children.push(new Paragraph({ spacing: { before: 400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "— 全文完 —", color: "808080", size: 20, font: FONT })] }));
 

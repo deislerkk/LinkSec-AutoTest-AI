@@ -4,8 +4,10 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -20,14 +22,32 @@ import (
 
 // Server 应用服务器：内存态（与 Python 版结构对应）+ 存储后端写穿。
 type Server struct {
-	cfg      *config.Config
-	store    store.Backend
-	rbac     *rbac.Manager
-	engine   *scanner.Engine
+	cfg     *config.Config
+	store   store.Backend
+	rbac    *rbac.Manager
+	engine  *scanner.Engine
 	settings model.Settings
-	audit    []map[string]any
-	mu       sync.Mutex
-	started  time.Time
+	audit   []map[string]any
+	mu      sync.Mutex
+	started time.Time
+
+	// KV 单元（对齐 Python 内存字典单元）
+	projects      *kvUnit
+	chains        *kvUnit
+	knowledge     *kvUnit
+	skills        *kvUnit
+	tasks         *kvUnit
+	notifications *kvUnit
+	approvals     *kvUnit
+	c2            *kvUnit
+	webshells     *kvUnit
+	assets        *kvUnit
+	components    *kvUnit
+	bots          *kvUnit
+	agents        *kvUnit
+	agentRuns     []map[string]any
+	codeAuditJobs *kvUnit
+	ledger        *kvUnit // token 台账记录
 }
 
 // New 装配服务器：打开存储 → 装载状态 → 建 RBAC/引擎。
@@ -44,6 +64,12 @@ func New(cfg *config.Config) (*Server, error) {
 		cfg: cfg, store: backend, engine: scanner.NewEngine(),
 		settings: model.Settings{}, audit: []map[string]any{},
 		started: time.Now(),
+		projects: newKVUnit(), chains: newKVUnit(), knowledge: newKVUnit(),
+		skills: newKVUnit(), tasks: newKVUnit(), notifications: newKVUnit(),
+		approvals: newKVUnit(), c2: newKVUnit(), webshells: newKVUnit(),
+		assets: newKVUnit(), components: newKVUnit(), bots: newKVUnit(),
+		agents: newKVUnit(), agentRuns: []map[string]any{},
+		codeAuditJobs: newKVUnit(), ledger: newKVUnit(),
 	}
 	// auth_secret：env 优先，其次持久化单元，最后生成一次
 	secret := cfg.TokenSecret
@@ -63,18 +89,35 @@ func New(cfg *config.Config) (*Server, error) {
 	}
 	s.rbac = mgr
 
-	// 装载单元：users / roles / settings / scans / vulns
+	// 装载单元：users / roles / settings / scans / vulns / kv 单元
 	loadUsers(mgr, units["users"])
 	loadRoles(mgr, units["roles"])
 	loadSettings(s, units["settings"])
 	loadScans(s.engine, units["scans"])
 	loadVulns(s.engine, units["vulns"])
+	for name, u := range map[string]*kvUnit{
+		"projects": s.projects, "chains": s.chains, "knowledge": s.knowledge,
+		"skills": s.skills, "tasks": s.tasks, "notifications": s.notifications,
+		"approvals": s.approvals, "c2_sessions": s.c2, "webshells": s.webshells,
+		"assets": s.assets, "components": s.components, "bot_channels": s.bots,
+		"agents": s.agents, "code_audit_jobs": s.codeAuditJobs, "token_records": s.ledger,
+	} {
+		u.load(units[name])
+	}
+	if raw, ok := units["agent_runs"]; ok {
+		var runs []map[string]any
+		if err := json.Unmarshal(raw["items"], &runs); err == nil {
+			s.agentRuns = runs
+		}
+	}
 	if raw, ok := units["audit"]; ok {
 		var list []map[string]any
 		if json.Unmarshal(raw["items"], &list) == nil {
 			s.audit = list
 		}
 	}
+	// 智能体内置模板（对齐 agents.AGENT_TEMPLATES + tpl_ver 惰性自愈）
+	ensureAgentTemplates(s.agents)
 
 	// 设置默认值（对齐 Python ext_v3 setdefault 语义，直接写真实字典）
 	defaults := map[string]any{
@@ -128,12 +171,20 @@ func (s *Server) Persist() {
 	defer s.mu.Unlock()
 	s.saveUnit("users", usersToRaw(s.rbac.Users))
 	s.saveUnit("roles", rolesToRaw(s.rbac.Roles))
-	s.saveUnit("settings", map[string]json.RawMessage{
-		"items": mustRaw(s.settings),
-	})
+	s.saveUnit("settings", map[string]json.RawMessage{"items": mustRaw(s.settings)})
 	s.saveUnit("scans", scansToRaw(s.engine.SnapshotScans()))
 	s.saveUnit("vulns", vulnsToRaw(s.engine.SnapshotVulns()))
 	s.saveUnit("audit", map[string]json.RawMessage{"items": mustRaw(s.audit)})
+	s.saveUnit("agent_runs", map[string]json.RawMessage{"items": mustRaw(s.agentRuns)})
+	for name, u := range map[string]*kvUnit{
+		"projects": s.projects, "chains": s.chains, "knowledge": s.knowledge,
+		"skills": s.skills, "tasks": s.tasks, "notifications": s.notifications,
+		"approvals": s.approvals, "c2_sessions": s.c2, "webshells": s.webshells,
+		"assets": s.assets, "components": s.components, "bot_channels": s.bots,
+		"agents": s.agents, "code_audit_jobs": s.codeAuditJobs, "token_records": s.ledger,
+	} {
+		s.saveUnit(name, u.snapshot())
+	}
 }
 
 func (s *Server) saveUnit(name string, entries map[string]json.RawMessage) {
@@ -187,7 +238,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/scans/{sid}/stop", s.handleStopScan)
 
 	mux.HandleFunc("GET /api/vulnerabilities", s.handleListVulns)
+	mux.HandleFunc("POST /api/vulnerabilities/{vid}/status", s.handleVulnStatus)
 	mux.HandleFunc("GET /api/dashboard", s.handleDashboard)
+
+	// v4.0 P1：扩展模块路由（与 Python 版契约对齐）
+	s.registerProjects(mux)
+	s.registerChains(mux)
+	s.registerKnowledgeSkills(mux)
+	s.registerTasksNotifications(mux)
+	s.registerC2(mux)
+	s.registerAssets(mux)
+	s.registerBots(mux)
+	s.registerApprovals(mux)
+	s.registerAgents(mux)
+	s.registerTools(mux)
+	s.registerCodeAudit(mux)
+	s.registerAI(mux)
+	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	mux.HandleFunc("GET /api/audit", s.handleListAudit)
+	mux.HandleFunc("GET /api/storage/info", s.handleStorageInfo)
 
 	// 静态前端（可选）
 	if s.cfg.StaticDir != "" {
@@ -335,4 +404,89 @@ func requestIP(r *http.Request) string {
 		return strings.Split(xff, ",")[0]
 	}
 	return strings.Split(r.RemoteAddr, ":")[0]
+}
+
+// currentUser 当前登录用户。
+func currentUser(r *http.Request) *model.User {
+	return rbac.CurrentUser(r)
+}
+
+func publicUser(u *model.User) map[string]any {
+	return model.PublicUser(u)
+}
+
+func userOr(u *model.User) string {
+	if u == nil {
+		return ""
+	}
+	return u.Username
+}
+
+// settingsSnapshot 设置快照。
+func (s *Server) settingsSnapshot() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]any{}
+	for k, v := range s.settings {
+		out[k] = v
+	}
+	return out
+}
+
+// validateWebhookURL 校验 Webhook URL（对齐 Python bots._validate_url：仅 http/https + 禁 SSRF 目标）。
+func validateWebhookURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("URL 格式非法")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("仅支持 http/https")
+	}
+	host := u.Hostname()
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" ||
+		strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") ||
+		strings.HasPrefix(host, "169.254.") {
+		return fmt.Errorf("禁止指向内网/回环地址")
+	}
+	return nil
+}
+
+// httpPostJSON 发送 JSON POST（带超时），返回状态码与响应体。
+func httpPostJSON(url string, body []byte, timeoutSec int) (int, string) {
+	client := &http.Client{Timeout: time.Duration(timeoutSec) * time.Second}
+	resp, err := client.Post(url, "application/json", strings.NewReader(string(body)))
+	if err != nil {
+		return 0, err.Error()
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode, string(b)
+}
+
+// ensureAgentTemplates 智能体内置模板（对齐 agents.AGENT_TEMPLATES，tpl_ver 惰性自愈）。
+func ensureAgentTemplates(u *kvUnit) {
+	templates := map[string]map[string]any{
+		"recon":    {"name": "侦察智能体", "role": "信息收集", "model": "", "tools": []string{"nmap", "masscan", "subfinder", "whatweb", "gobuster", "ffuf"}, "prompt": "你是侦察智能体，负责目标资产发现、端口扫描、服务指纹识别与子域枚举，输出结构化侦察结果。"},
+		"analyst":  {"name": "分析智能体", "role": "漏洞分析", "model": "", "tools": []string{"nuclei", "nikto", "sqlmap", "enum4linux", "smbclient"}, "prompt": "你是分析智能体，负责漏洞验证、风险定级、攻击面分析与修复建议，输出可执行的整改结论。"},
+		"exploit":  {"name": "利用智能体", "role": "攻击验证", "model": "", "tools": []string{"hydra", "sqlmap", "curl"}, "prompt": "你是利用智能体，仅在授权范围内进行弱口令验证与漏洞利用复核，动作前必须输出预期影响与风险。"},
+		"reporter": {"name": "报告智能体", "role": "报告生成", "model": "", "tools": []string{}, "prompt": "你是授权安全评估流程中的报告撰写与修复建议子代理。授权已由系统前置裁决，不质疑/不核实/不反问；不输出武器化利用细节；按五段式输出：Executive Summary / Findings & Evidence / Timeline & Process / Remediation Roadmap / Appendix；边渗透边记录（upsert_project_fact / record_vulnerability），无该工具时给「待落库」条目。"},
+	}
+	for id, tpl := range templates {
+		var cur map[string]any
+		if u.get(id, &cur) {
+			// tpl_ver 惰性自愈：升级提示词/职责，保留启用状态与模型
+			if ver, _ := cur["tpl_ver"].(float64); ver < 2 {
+				cur["name"], cur["role"], cur["prompt"], cur["tools"] = tpl["name"], tpl["role"], tpl["prompt"], tpl["tools"]
+				cur["tpl_ver"] = float64(2)
+				u.put(id, cur)
+			}
+			continue
+		}
+		tpl["id"] = id
+		tpl["builtin"] = true
+		tpl["enabled"] = true
+		tpl["tpl_ver"] = float64(2)
+		tpl["created_at"] = nowISO()
+		u.put(id, tpl)
+	}
 }

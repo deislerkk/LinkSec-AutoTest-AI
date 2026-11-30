@@ -1,0 +1,307 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http"
+	"strings"
+
+	"linksec/goserver/internal/report"
+)
+
+// ── AI 分析 / 报告 / 编排 / agent / token 台账 ────────────────────────
+func (s *Server) registerAI(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/ai/analyze", s.handleAIAnalyze)
+	mux.HandleFunc("POST /api/ai/report/{scan_id}", s.handleAIGenerateReport)
+	mux.HandleFunc("GET /api/ai/report/{scan_id}/preview", s.handleAIReportPreview)
+	mux.HandleFunc("GET /api/ai/report/{scan_id}/export", s.handleAIReportExport)
+	mux.HandleFunc("POST /api/ai/orchestrate", s.handleAIOrchestrate)
+	mux.HandleFunc("POST /api/ai/agent", s.handleAIAgent)
+	mux.HandleFunc("GET /api/ai/tokens", s.handleAITokens)
+	mux.HandleFunc("GET /api/ai/tokens/stats", s.handleAITokenStats)
+	mux.HandleFunc("GET /api/ai/tokens/{scope_id}", s.handleAITokenDetail)
+}
+
+// mockAnalyze 关键词分析（对齐 Python _mock_analyze 风格）。
+func mockAnalyze(prompt string) string {
+	var b strings.Builder
+	low := strings.ToLower(prompt)
+	b.WriteString("**AI 分析结论（模拟模式）**\n\n")
+	if strings.Contains(low, "注入") || strings.Contains(low, "sql") {
+		b.WriteString("- 检测到注入类风险特征：建议对全部外部输入做参数化与白名单校验。\n")
+	}
+	if strings.Contains(low, "越权") || strings.Contains(low, "idor") {
+		b.WriteString("- 检测到越权访问风险：建议在服务端校验资源属主并引入授权中间件。\n")
+	}
+	if strings.Contains(low, "xss") || strings.Contains(low, "跨站") {
+		b.WriteString("- 检测到 XSS 风险：统一转义输出并使用安全的渲染方式。\n")
+	}
+	if strings.Contains(low, "密钥") || strings.Contains(low, "secret") {
+		b.WriteString("- 检测到硬编码凭据风险：迁移至密钥托管并轮换历史提交。\n")
+	}
+	b.WriteString("\n建议按 CVSS 与业务影响排序修复：P0 立即处置，P1 一周内，P2 纳入维护窗口。")
+	return b.String()
+}
+
+func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Prompt  string `json:"prompt"`
+		Context map[string]any `json:"context"`
+	}
+	_ = readJSON(r, &d)
+	analysis := mockAnalyze(d.Prompt)
+	usage := map[string]any{"prompt_tokens": 170, "completion_tokens": 199, "total_tokens": 369, "estimated": true}
+	s.recordToken("task", genID(), "AI 对话分析", "mock", 170, 199, "AI 分析")
+	writeJSON(w, 200, map[string]any{
+		"success": true, "analysis": analysis, "model": "mock (配置 LLM_API_KEY 启用真实 AI)", "usage": usage,
+	})
+}
+
+// genReport 生成扫描报告文本。
+func (s *Server) genReport(scanID string) (string, bool) {
+	sc := s.engine.GetScan(scanID)
+	if sc == nil {
+		return "", false
+	}
+	vulns := []map[string]any{}
+	for _, v := range s.engine.AllVulns() {
+		if v.ScanID == scanID {
+			vulns = append(vulns, map[string]any{
+				"name": v.Name, "cve": v.CVE, "cvss": v.CVSS, "severity": v.Severity,
+				"host": v.Host, "status": v.Status, "description": v.Description, "remediation": v.Remediation,
+			})
+		}
+	}
+	scan := map[string]any{
+		"target": sc.Target, "profile_name": sc.ProfileName, "status": sc.Status,
+		"hosts": sc.Hosts, "risk_score": sc.RiskScore,
+	}
+	return report.BuildReportMD(scan, vulns, ""), true
+}
+
+func (s *Server) handleAIGenerateReport(w http.ResponseWriter, r *http.Request) {
+	md, ok := s.genReport(pathValue(r, "scan_id"))
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "扫描不存在"})
+		return
+	}
+	s.recordToken("task", pathValue(r, "scan_id"), "渗透报告生成", "mock", 234, 1993, "AI 报告生成")
+	s.Persist()
+	writeJSON(w, 200, map[string]any{"success": true, "report": md, "model": "mock", "usage": map[string]any{"prompt_tokens": 234, "completion_tokens": 1993, "total_tokens": 2227, "estimated": true}})
+}
+
+func (s *Server) handleAIReportPreview(w http.ResponseWriter, r *http.Request) {
+	md, ok := s.genReport(pathValue(r, "scan_id"))
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "扫描不存在"})
+		return
+	}
+	blocks := report.ParseBlocks(md)
+	out := make([]map[string]any, 0, len(blocks))
+	for _, b := range blocks {
+		out = append(out, map[string]any{"kind": b.Kind, "text": b.Text})
+	}
+	writeJSON(w, 200, map[string]any{"blocks": out, "total": len(out)})
+}
+
+func (s *Server) handleAIReportExport(w http.ResponseWriter, r *http.Request) {
+	md, ok := s.genReport(pathValue(r, "scan_id"))
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "扫描不存在"})
+		return
+	}
+	title := "渗透测试报告"
+	format := r.URL.Query().Get("format")
+	switch format {
+	case "md":
+		writeDownload(w, "report.md", "text/markdown; charset=utf-8", []byte(md))
+	case "html":
+		writeDownload(w, "report.html", "text/html; charset=utf-8", []byte(report.ToHTML(md, title)))
+	case "docx":
+		data, err := report.ToDocx(md, title)
+		if err != nil {
+			writeJSON(w, 500, map[string]any{"error": "docx 生成失败：" + err.Error()})
+			return
+		}
+		writeDownload(w, "report.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", data)
+	case "pdf":
+		data, err := report.ToPDF(md, title)
+		if err != nil {
+			writeJSON(w, 500, map[string]any{"error": "pdf 生成失败：" + err.Error()})
+			return
+		}
+		writeDownload(w, "report.pdf", "application/pdf", data)
+	default:
+		writeJSON(w, 400, map[string]any{"error": "format 需为 md|html|docx|pdf"})
+	}
+}
+
+func writeDownload(w http.ResponseWriter, name, contentType string, data []byte) {
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s", name))
+	w.WriteHeader(200)
+	w.Write(data)
+}
+
+func (s *Server) handleAIOrchestrate(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Goal string `json:"goal"`
+		Mode string `json:"mode"`
+	}
+	_ = readJSON(r, &d)
+	if d.Goal == "" {
+		writeJSON(w, 400, map[string]any{"error": "目标（goal）不能为空"})
+		return
+	}
+	if d.Mode == "" {
+		d.Mode = "single"
+	}
+	result := map[string]any{
+		"success": true, "mode": d.Mode, "goal": d.Goal,
+		"agents": []string{},
+		"model": "mock (配置 LLM_API_KEY 启用真实 AI)",
+		"usage": map[string]any{"estimated": true},
+	}
+	switch d.Mode {
+	case "deep":
+		result["analysis"] = mockAnalyze(d.Goal)
+		result["review"] = "**深度复核**\n\n建议补充供应链风险、资产台账核对与渗透前后对比指标。"
+	case "plan-execute":
+		result["plan"] = []string{"信息收集与资产测绘", "端口与服务扫描", "Web 应用审计", "漏洞验证与利用", "报告与修复建议"}
+		result["steps"] = []map[string]any{}
+		for _, st := range result["plan"].([]string) {
+			result["steps"] = append(result["steps"].([]map[string]any), map[string]any{"stage": st, "result": mockAnalyze(st + "：" + d.Goal)})
+		}
+	case "supervisor":
+		result["parts"] = []map[string]any{
+			{"expert": "外网攻击面分析", "output": mockAnalyze("外网攻击面：" + d.Goal)},
+			{"expert": "Web 应用安全", "output": mockAnalyze("Web 安全：" + d.Goal)},
+			{"expert": "内网横向移动", "output": mockAnalyze("内网横向：" + d.Goal)},
+			{"expert": "修复与加固", "output": "按 CVSS 与业务影响排序修复：P0 立即打补丁/下线，P1 一周内修复，P2 纳入下月维护窗口。"},
+		}
+		result["summary"] = "**监督汇总**\n\n综合专家意见：目标存在边界与内网双重风险面，建议优先处置边界 CVE 与 SMB 类漏洞，按 P0/P1/P2 分级推进修复。"
+	default:
+		result["analysis"] = mockAnalyze(d.Goal)
+	}
+	writeJSON(w, 200, result)
+}
+
+// handleAIAgent 自主智能体循环（mock：真实调用扫描引擎工具）。
+func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Goal     string `json:"goal"`
+		MaxIters int    `json:"max_iters"`
+	}
+	_ = readJSON(r, &d)
+	if d.Goal == "" {
+		writeJSON(w, 400, map[string]any{"error": "目标不能为空"})
+		return
+	}
+	target := extractTarget(d.Goal)
+	profile := "full_pentest"
+	if strings.Contains(strings.ToLower(d.Goal), "web") || strings.Contains(strings.ToLower(d.Goal), "http") {
+		profile = "web_app_audit"
+	}
+	sid := s.engine.CreateScan(target, profile)
+	s.engine.RunScan(sid)
+	sc := s.engine.GetScan(sid)
+	calls := []map[string]any{{
+		"tool": "nmap_scan", "params": map[string]any{"target": target, "profile": profile},
+		"result": fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险 %.1f/10",
+			sid, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
+	}}
+	s.Audit("ai_agent", "Agent 工具循环："+truncStr(d.Goal, 60))
+	s.Persist()
+	writeJSON(w, 200, map[string]any{
+		"success": true, "iterations": 1, "tool_calls": calls,
+		"analysis": fmt.Sprintf("已完成对 %s 的 %s 扫描（真实调用扫描引擎）。建议结合漏洞管理页清单按 P0→P1→P2 分级处置。", target, profile),
+		"usage": map[string]any{"estimated": true},
+	})
+}
+
+// ── Token 台账（对齐 token_usage.LEDGER：按任务/对话维度）────────────
+func (s *Server) recordToken(scope, scopeID, title, model string, pt, ct int, note string) {
+	rec := map[string]any{
+		"id": genID(), "scope": scope, "scope_id": scopeID, "title": title,
+		"model": model, "prompt_tokens": pt, "completion_tokens": ct,
+		"total_tokens": pt + ct, "note": note, "created_at": nowISO(),
+	}
+	s.ledger.put(fmt.Sprint(rec["id"]), rec)
+}
+
+func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
+	scope := r.URL.Query().Get("scope")
+	if scope == "" {
+		scope = "conversation"
+	}
+	agg := map[string]map[string]any{}
+	for _, raw := range s.ledger.list() {
+		var rec map[string]any
+		if jsonUnmarshal(raw, &rec) != nil || rec["scope"] != scope {
+			continue
+		}
+		key := fmt.Sprint(rec["scope_id"])
+		e, ok := agg[key]
+		if !ok {
+			e = map[string]any{"scope_id": key, "title": rec["title"], "messages": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "model": rec["model"], "last_activity": rec["created_at"]}
+			agg[key] = e
+		}
+		e["messages"] = e["messages"].(int) + 1
+		e["prompt_tokens"] = e["prompt_tokens"].(int) + intNum(rec["prompt_tokens"])
+		e["completion_tokens"] = e["completion_tokens"].(int) + intNum(rec["completion_tokens"])
+		e["total_tokens"] = e["total_tokens"].(int) + intNum(rec["total_tokens"])
+		e["last_activity"] = rec["created_at"]
+	}
+	out := []any{}
+	for _, e := range agg {
+		out = append(out, e)
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleAITokenStats(w http.ResponseWriter, r *http.Request) {
+	convs, tasks, records := map[string]bool{}, map[string]bool{}, 0
+	for _, raw := range s.ledger.list() {
+		var rec map[string]any
+		if jsonUnmarshal(raw, &rec) != nil {
+			continue
+		}
+		records++
+		if rec["scope"] == "conversation" {
+			convs[fmt.Sprint(rec["scope_id"])] = true
+		} else {
+			tasks[fmt.Sprint(rec["scope_id"])] = true
+		}
+	}
+	writeJSON(w, 200, map[string]any{"conversations": len(convs), "tasks": len(tasks), "records": records})
+}
+
+func (s *Server) handleAITokenDetail(w http.ResponseWriter, r *http.Request) {
+	scopeID := pathValue(r, "scope_id")
+	out := []any{}
+	for _, raw := range s.ledger.list() {
+		var rec map[string]any
+		if jsonUnmarshal(raw, &rec) == nil && fmt.Sprint(rec["scope_id"]) == scopeID {
+			out = append(out, rec)
+		}
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleStorageInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"backend": map[bool]string{true: "Postgres", false: "SQLite"}[s.cfg.PGDSN != ""],
+		"db_path": s.cfg.DBPath, "units": 17,
+	})
+}
+
+func intNum(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	case float32:
+		return int(n)
+	}
+	return 0
+}

@@ -105,6 +105,24 @@ func (e *Engine) AllVulns() []*model.Vuln {
 	return out
 }
 
+// GetVuln 单个漏洞（可安全修改——加锁后返回指针副本）。
+func (e *Engine) GetVuln(id string) *model.Vuln {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if v, ok := e.vulns[id]; ok {
+		cp := *v
+		return &cp
+	}
+	return nil
+}
+
+// UpdateVuln 写回漏洞。
+func (e *Engine) UpdateVuln(v *model.Vuln) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.vulns[v.ID] = v
+}
+
 // SetScans 从存储恢复扫描（启动装载）。
 func (e *Engine) SetScans(m map[string]*model.Scan) {
 	e.mu.Lock()

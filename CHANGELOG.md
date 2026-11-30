@@ -19,6 +19,21 @@
 
 ## 迭代记录
 
+### v4.0.0（2026-11-30）· 完整迭代 🚀（Go 化 + Postgres 合并里程碑）
+
+- 变更范围：后端（全新 Go 实现）+ 部署 + 文档；**前端零改动**（API 契约对齐）
+- 内容：
+  1. **Go 后端（goserver/，约 4,700 行）**：`cmd/linksec` + `internal/{config,store,model,rbac,scanner,report,httpapi}` 七包；114 个 API 路由全部对齐 Python 版契约（31 项 GET + 10 项写操作双后端对照实测 0 不一致）
+  2. **存储层双后端**：`LINKSEC_PG_DSN` 存在 → Postgres（pgx，kv(k,v jsonb)）；否则 SQLite——且 SQLite 后端与 Python 版 linksec.db **同构直读**，单机迁移零成本；启动装载 + 写穿持久化 + 重启 interrupted 标记
+  3. **RBAC**：无状态 HMAC-SHA256 签名 token（跨进程校验/改密 pv 吊销/登出黑名单）、scrypt、18 项权限目录、自定义角色 CRUD、auth gate 中间件——KB-01 类多进程状态问题结构性消除
+  4. **扫描引擎**：5 配置 8 阶段 os/exec 编排（nmap 主机发现/端口 XML/NSE/nuclei/nikto/hydra），v3.12 语义（tools_used 真实化/skipped_stages/warnings/failed 门槛）完整保留
+  5. **报告导出四格式**：md/html/docx（stdlib 最小 OOXML）/pdf（freetype 图片式，运行时发现系统 CJK 字体含 TTC 首字体提取；docx/pdf 均经工具校验有效）
+  6. **扩展模块**：资产/组件/审批（人机协同审批门）/机器人（Webhook SSRF 校验）/知识库/技能/任务/通知/攻击链图谱/C2/WebShell/终端（收敛守卫 + 危险命令拦截）/智能体（模板+CRUD+工具白名单运行+编排+执行记录）/工具巡检（13 工具+修复命令）/源码审计（NL→计划→异步作业）/AI 分析·编排·agent 工具循环（mock）/Token 台账
+  7. **部署**：`deploy-go/install.sh` + `linksec-go.service`——**单二进制**（CGO_ENABLED=0 纯静态，无 venv/gunicorn），默认 15001 与 Python 版 15000 同机并存，切换时改端口即可
+- 已知差异备案（goserver/README.md）：① 收敛守卫顺序（Go 403 直接拒绝，Python 先生成审批单）；② PDF 中文依赖系统 CJK 字体；③ 真实 LLM 供应商接入（openai_compatible/anthropic）后续迭代补齐
+- 实测：双后端契约对照（31 GET + 10 写操作一致）、审批流、扫描 failed 语义、改密吊销、四格式导出（pypdf/zipfile 校验）、重启持久化恢复、收敛守卫、危险命令拦截
+- 交付物：`LinkSec_AutoTest_AI_v4.0.0.zip`、部署手册（附录 P：Go 后端）
+
 ### v3.14.0-UI1（2026-11-30）· 纯 UI 迭代 🎨（HeroUI 风格升级）
 
 - 变更范围：前端界面 + demo（不改变后端接口与部署方式）
