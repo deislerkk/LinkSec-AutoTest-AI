@@ -19,6 +19,18 @@
 
 ## 迭代记录
 
+### v4.2.0（2026-11-30）· 完整迭代 🚀（安全闭环 + 真实攻击链 + AI 编排打通）
+
+- 变更范围：后端（Python + Go）+ 前端 + 文档
+- 内容：
+  1. **安全审计 F1-F10 闭环**：F1 Python SSRF 逐跳复校（重定向每跳重新校验，禁跳内网）；F2 危险命令拦截扩展（find -delete/mkfs.*/mke2fs/truncate/chattr/覆写关键文件/内联解释器删除等 9 条绕过向量全拦截，实测 11/11）；F3 审批角色门控（仅管理员可审批，叠加职责分离）；F4 审批 executing 窗口重启回收；F6 回放补全 Content-Type/User-Agent；F7 Go SSRF 全量校验（DNS 解析+全私网段+十进制/八进制 IP 归一化+重定向逐跳复校）；F8 Go 审批回放执行（httptest 以审批人身份重放，executed/failed 留痕）；F9 Go 审批职责分离；F5 Go 审批门中间件化（X-Approval-Exec 豁免防递归）；F10 Go 补 SSE 实时日志流与单条漏洞 GET
+  2. **攻击链自动构建（真实证据 DAG）**：新增 `backend/chain_builder.py`（Go 同构 `llm.go`）——扫描完成后基于真实工具执行记录/主机/端口/服务/漏洞确定性构建攻击链 DAG（discovers/has/runs/vulnerable/enables 边 + 权重 + 风险评分 40-100）；**无工具执行拒绝生成（防幻觉门控）**；扫描完成自动建链 + `POST /api/chains/auto-build` 手动触发；图谱接口返回完整 DAG；前端攻击链页新增「从扫描自动构建」
+  3. **真实 AI 编排打通（Go 侧）**：openai_compatible 协议真实 LLM 客户端（LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL/LLM_THINKING，thinking 开关与空正文诊断对齐 Python）；AI 分析/单智能体/深度模式真实调用，无 Key 自动回退 mock
+  4. **agent 工具集扩充（边渗透边记录）**：Python/Go agent 循环新增 upsert_project_fact / record_vulnerability / get_facts 三个工具（事实黑板双写 + 已验证漏洞记录）；目标完整性校验（缺少 IP/CIDR/域名/URL 拒绝执行）；迭代轮次上限放宽（默认 20、上限 40）
+  5. **去外部痕迹**：仓库内全部外部产品名称引用清理（代码注释/CHANGELOG/前端/手册生成器，7 处）
+- 实测：F2 拦截 11/11；SSRF 内网/数字 IP 拒、公网放行；Python 自动建链 9 节点 8 边（风险 90 高危）入库；Go 审批全链路（operator 202→自批 403→admin 批准→回放 executed 200）；Go SSE 实时流推送；双后端构建/语法全通过
+- 交付物：`LinkSec_AutoTest_AI_v4.2.0.zip`、`LinkSec_AutoTest_AI_v4.2.0-UI1_功能演示demo.html`、部署手册（附录 R）
+
 ### v4.1.0（2026-11-30）· ❌ 已废弃（回滚至 v4.0.0）
 
 - 变更范围：前端 React 化（frontend-react/）+ demo —— **已整体废弃并回滚**
@@ -88,7 +100,7 @@
 - 内容：
   1. **收敛「终端」功能**：新增 `terminal_enabled` 开关（默认关闭）；前端侧边栏隐藏终端入口，系统设置页新增开关；后端 `/api/terminal/*` 关闭时统一返回 403。同时为 v3.10 的 C2/WebShell 收敛补齐**路由守卫**（此前仅隐藏入口、接口未禁用，与文档不符）——`/api/c2/*`、`/api/webshells/*` 关闭时同样 403，统一 `_converge()` 装饰器实现
   2. **工具巡检自动修复**：`tools_center.repair_all()` 批量自动安装全部缺失工具（逐项 try_install + 结果报告）；`POST /api/tools/repair-all`；前端新增「自动修复全部缺失」按钮与修复结果弹窗（已修复/失败+手工命令/重新巡检）
-  3. **智能体管理参照 CyberStrikeAI 模式升级**：① 单智能体运行——`POST /api/agents/<id>/run` 按该智能体职责（系统提示词）与工具白名单自主执行（agent_run 支持自定义 system；白名单外工具不可用；reporter 无工具=纯分析）；② 编排中心——`POST /api/agents/orchestrate` 选择参与智能体+编排模式（single/deep/plan-execute/supervisor），结果返回分工结论与汇总；③ 执行记录——`GET /api/agents/runs` 持久化（SQLite，保留 100 条）；前端智能体页升级为「智能体列表 / 编排中心 / 执行记录」三页签
+  3. **智能体管理自主编排模式升级**：① 单智能体运行——`POST /api/agents/<id>/run` 按该智能体职责（系统提示词）与工具白名单自主执行（agent_run 支持自定义 system；白名单外工具不可用；reporter 无工具=纯分析）；② 编排中心——`POST /api/agents/orchestrate` 选择参与智能体+编排模式（single/deep/plan-execute/supervisor），结果返回分工结论与汇总；③ 执行记录——`GET /api/agents/runs` 持久化（SQLite，保留 100 条）；前端智能体页升级为「智能体列表 / 编排中心 / 执行记录」三页签
   4. **demo PDF 真实生成**：报告下载 PDF 不再仅提示——离线最小 PDF 生成器（canvas 渲染中文 → 每页 JPEG → PDF 1.4 封装（xref/startxref 正确），无外部依赖），点击即下载真实可打开的 PDF 文件
 - 实测：收敛守卫（terminal/c2/webshells 默认 403）；repair-all（沙箱非 root 返回 12 项手工命令）；agent run/orchestrate/runs 端到端；PDF 容器经 pypdf 校验（页数/MediaBox/图像解码无告警）；前后端与 demo JS 语法通过
 - 交付物：`LinkSec_AutoTest_AI_v3.13.0.zip`、`LinkSec_AutoTest_AI_v3.13.0-UI1_功能演示demo.html`、部署手册（附录 N：v3.13 小改版）

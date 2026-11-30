@@ -19,6 +19,7 @@ func (s *Server) registerChains(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/chains/{cid}", s.handleChainOps)
 	mux.HandleFunc("PUT /api/chains/{cid}", s.handleChainOps)
 	mux.HandleFunc("DELETE /api/chains/{cid}", s.handleChainOps)
+	mux.HandleFunc("POST /api/chains/auto-build", s.handleChainAutoBuild)
 	mux.HandleFunc("GET /api/chains/{cid}/graph", s.handleChainGraph)
 	mux.HandleFunc("POST /api/chains/{cid}/steps", s.handleChainSteps)
 	mux.HandleFunc("PUT /api/chains/{cid}/steps/{idx}", s.handleChainStepPut)
@@ -36,7 +37,7 @@ func (s *Server) registerKnowledgeSkills(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/skills/{sid}", s.handleSkillOps)
 	mux.HandleFunc("PUT /api/skills/{sid}", s.handleSkillOps)
 	mux.HandleFunc("DELETE /api/skills/{sid}", s.handleSkillOps)
-	mux.HandleFunc("POST /api/skills/{sid}/execute", s.handleSkillExecute)
+	mux.HandleFunc("POST /api/skills/{sid}/execute", s.approvalMW("技能包执行")(s.handleSkillExecute))
 }
 
 func (s *Server) registerTasksNotifications(mux *http.ServeMux) {

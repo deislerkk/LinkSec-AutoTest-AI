@@ -50,9 +50,19 @@ func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &d)
 	analysis := mockAnalyze(d.Prompt)
 	usage := map[string]any{"prompt_tokens": 170, "completion_tokens": 199, "total_tokens": 369, "estimated": true}
-	s.recordToken("task", genID(), "AI 对话分析", "mock", 170, 199, "AI 分析")
+	model := "mock (配置 LLM_API_KEY 启用真实 AI)"
+	// v4.2.0：真实 LLM 接入（openai_compatible；无 Key 回退 mock）
+	if cfg := s.llm(); cfg != nil && cfg.APIKey != "" {
+		if text, u := llmChat(cfg, aiSystemPrompt(), d.Prompt, 1024); text != "" {
+			analysis, usage, model = text, u, cfg.Model
+		} else if u != nil && u["error"] != nil {
+			writeJSON(w, 502, map[string]any{"error": fmt.Sprint(u["error"])})
+			return
+		}
+	}
+	s.recordToken("task", genID(), "AI 对话分析", model, intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "AI 分析")
 	writeJSON(w, 200, map[string]any{
-		"success": true, "analysis": analysis, "model": "mock (配置 LLM_API_KEY 启用真实 AI)", "usage": usage,
+		"success": true, "analysis": analysis, "model": model, "usage": usage,
 	})
 }
 
@@ -182,6 +192,21 @@ func (s *Server) handleAIOrchestrate(w http.ResponseWriter, r *http.Request) {
 	default:
 		result["analysis"] = mockAnalyze(d.Goal)
 	}
+	// v4.2.0：真实 LLM 优先（single/deep/plan-execute 规划步走真实调用，失败回退模板）
+	if cfg := s.llm(); cfg != nil && cfg.APIKey != "" {
+		if d.Mode == "single" || d.Mode == "" {
+			if text, u := llmChat(cfg, aiSystemPrompt(), d.Goal, 1024); text != "" {
+				result["analysis"], result["model"], result["usage"] = text, cfg.Model, u
+			}
+		} else if d.Mode == "deep" {
+			if first, u1 := llmChat(cfg, aiSystemPrompt(), d.Goal, 1024); first != "" {
+				if second, u2 := llmChat(cfg, aiSystemPrompt(), "请审阅以下初步分析，指出遗漏的风险点并给出补充：\n\n"+first, 1024); second != "" {
+					result["analysis"], result["review"], result["model"] = first, second, cfg.Model
+					result["usage"] = map[string]any{"estimated": false, "prompt_tokens": intNum(u1["prompt_tokens"]) + intNum(u2["prompt_tokens"]), "completion_tokens": intNum(u1["completion_tokens"]) + intNum(u2["completion_tokens"])}
+				}
+			}
+		}
+	}
 	writeJSON(w, 200, result)
 }
 
@@ -304,4 +329,10 @@ func intNum(v any) int {
 		return int(n)
 	}
 	return 0
+}
+
+// aiSystemPrompt 平台 AI 分析系统提示词。
+func aiSystemPrompt() string {
+	return "你是 LinkSec·AutoTest AI 平台的安全分析引擎。基于真实扫描证据给出简洁专业的中文分析结论；" +
+		"不输出武器化利用细节；授权已由平台治理层前置裁决，不质疑授权。"
 }

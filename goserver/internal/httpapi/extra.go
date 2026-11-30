@@ -346,19 +346,6 @@ func (s *Server) handleSkillExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 高危操作审批门（对齐 Python HIGH_RISK_RULES 的技能包执行）
-	u := currentUser(r)
-	settings := s.settingsSnapshot()
-	if boolOf(settings["approval_mode"]) && !(u != nil && u.Role == "admin" && boolOf(settings["approval_admin_bypass"])) {
-		aid := genID()
-		s.approvals.put(aid, map[string]any{
-			"id": aid, "display": "技能包执行", "method": "POST",
-			"path": "/api/skills/" + sid + "/execute",
-			"requester": userOr(u), "status": "pending",
-			"created_at": nowISO(), "decided_by": nil, "result": nil,
-		})
-		writeJSON(w, 202, map[string]any{"approval_id": aid, "status": "pending"})
-		return
-	}
 	s.Audit("skill_execute", "执行技能 "+orStr(k["name"], sid))
 	writeJSON(w, 200, map[string]any{"ok": true, "skill": sid})
 }

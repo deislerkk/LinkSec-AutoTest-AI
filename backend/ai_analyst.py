@@ -5,6 +5,7 @@ LinkSec·AutoTest AI — AI 分析模块
 """
 
 import json
+import re
 from datetime import datetime
 from token_usage import estimate_tokens
 from llm_providers import resolve_config, LLMProvider
@@ -64,6 +65,47 @@ AGENT_TOOLS_SCHEMA = [
             'type': 'object',
             'properties': {'scan_id': {'type': 'string'}},
             'required': ['scan_id'],
+        },
+    },
+    # v4.2.0：边渗透边记录工具（确认认知立即落库，验证漏洞立即记录）
+    {
+        'name': 'upsert_project_fact',
+        'description': '把一条已确认的认知写入项目事实黑板（同 fact_key 覆盖更新）。'
+                       '每确认一条新认知（开放端口/服务版本/入口路径/认证态/可利用点）立即调用，勿等收尾批量写',
+        'input_schema': {
+            'type': 'object',
+            'properties': {
+                'fact_key': {'type': 'string', 'description': '事实键（如 host-192.168.10.11-port-445）'},
+                'category': {'type': 'string', 'enum': ['target', 'auth', 'infra', 'business', 'finding', 'chain', 'poc'],
+                             'description': '事实分类'},
+                'summary': {'type': 'string', 'description': '一句话摘要'},
+                'body': {'type': 'string', 'description': '证据正文（入口→步骤→现象→关联），必须基于已观察事实，禁止假设'},
+            },
+            'required': ['fact_key', 'category', 'summary', 'body'],
+        },
+    },
+    {
+        'name': 'record_vulnerability',
+        'description': '记录一条已复现验证的漏洞（含 POC/影响/修复建议）。仅用于已实际验证的漏洞',
+        'input_schema': {
+            'type': 'object',
+            'properties': {
+                'name': {'type': 'string', 'description': '漏洞名称'},
+                'severity': {'type': 'string', 'enum': ['critical', 'high', 'medium', 'low', 'info']},
+                'target': {'type': 'string', 'description': '受影响目标（IP/域名/URL）'},
+                'poc': {'type': 'string', 'description': '复现要点（高层描述，不输出武器化细节）'},
+                'impact': {'type': 'string', 'description': '影响说明'},
+                'remediation': {'type': 'string', 'description': '修复建议'},
+            },
+            'required': ['name', 'severity', 'target', 'poc', 'impact', 'remediation'],
+        },
+    },
+    {
+        'name': 'get_facts',
+        'description': '读取项目事实黑板（跨会话沉淀的认知）',
+        'input_schema': {
+            'type': 'object',
+            'properties': {'category': {'type': 'string', 'description': '按分类过滤（可选）'}},
         },
     },
 ]
@@ -256,6 +298,10 @@ class AIAnalyst:
         模拟模式：内置决策序列，仍真实调用 tool_executor（可离线演示）
         system: 自定义系统提示词（v3.13：命名智能体的职责/边界），缺省用 AGENT_SYSTEM_PROMPT
         """
+        # v4.2.0：目标完整性校验——缺少可执行目标（IP/CIDR/域名/URL）时拒绝执行
+        if not re.search(r'(\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?|[a-zA-Z0-9.-]+\.(?:com|cn|net|org|local|lan|example|io|dev)|https?://\S+)', goal or ''):
+            return {'success': False, 'iterations': 0, 'tool_calls': [],
+                    'analysis': '', 'error': '目标完整性校验失败：任务缺少可执行目标（IP/CIDR/域名/URL），已停止执行'}
         system = system or AGENT_SYSTEM_PROMPT
         if self._provider():
             return self._real_agent(goal, tool_executor, max_iters, system)

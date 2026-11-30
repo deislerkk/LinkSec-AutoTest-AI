@@ -131,6 +131,11 @@ func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "目标（goal）不能为空"})
 		return
 	}
+	// v4.2.0：目标完整性校验（缺少可执行目标拒绝执行）
+	if !agentGoalValid(goal) {
+		writeJSON(w, 400, map[string]any{"error": "目标完整性校验失败：任务缺少可执行目标（IP/CIDR/域名/URL）"})
+		return
+	}
 	result := s.runAgentWithWhitelist(aid, a, goal)
 	s.recordAgentRun("agent", aid, orStr(a["name"], aid), goal, result)
 	s.Audit("agent_run", fmt.Sprintf("智能体 %s（%v）执行：%s", aid, a["name"], truncStr(goal, 60)))

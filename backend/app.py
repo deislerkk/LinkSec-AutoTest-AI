@@ -63,9 +63,23 @@ def _now(): return datetime.now().isoformat()
 def _uid(): return str(uuid.uuid4())[:8]
 
 # v3.7：危险命令拦截（终端/WebShell 执行边界，尽力拦截破坏性操作）
-_DANGEROUS_CMDS = {'rm', 'mkfs', 'mkfs.ext4', 'mkfs.ext3', 'mkfs.xfs', 'dd', 'shred',
+# v4.2.0（F2 加固）：黑名单扩展覆盖审计发现的 9 条绕过向量
+_DANGEROUS_CMDS = {'rm', 'mkfs', 'mkfs.ext4', 'mkfs.ext3', 'mkfs.xfs', 'mkfs.btrfs',
+                   'mke2fs', 'dd', 'shred', 'truncate', 'chattr', 'lsattr',
                    'shutdown', 'reboot', 'poweroff', 'halt', 'format', 'fdisk',
-                   'parted', 'wipefs', 'dd', 'chmod', 'chown'}
+                   'parted', 'wipefs', 'chmod', 'chown', 'chgrp'}
+_DANGEROUS_PATTERNS = (
+    '> /dev/sd', '> /dev/hd', '> /dev/nvme', '>> /dev/sd', '>> /dev/nvme',
+    'of=/dev/sd', 'of=/dev/hd', 'of=/dev/nvme',
+    'rm -rf /', 'rm -rf /*', 'rm -fr /', 'rm -rf ~',
+    'find ',  # 与 -delete 组合判定在下方
+    'cp /dev/zero', 'mv / ', 'mv /etc', 'mv /root',
+    'shutil.rmtree', "os.system('rm", 'os.system("rm',
+    '/etc/passwd', '/etc/shadow', '/etc/sudoers',
+)
+_DANGEROUS_DELETE = (' -delete', 'rmtree')
+
+
 def _dangerous_cmd(cmd):
     try:
         tokens = shlex.split(cmd)
@@ -79,9 +93,20 @@ def _dangerous_cmd(cmd):
     low = cmd
     if ':(){' in low:
         return True
-    if any(x in low for x in ('> /dev/sd', '> /dev/hd', '> /dev/nvme',
-                              'of=/dev/sd', 'of=/dev/hd', 'of=/dev/nvme',
-                              'rm -rf /', 'rm -rf /*')):
+    # 破坏性写目标（覆盖/截断关键系统文件）
+    if ('>' in low or '>>' in low) and any(k in low for k in ('/etc/passwd', '/etc/shadow',
+                                                             '/etc/sudoers', '/dev/sd', '/dev/nvme')):
+        return True
+    # find 递归删除 / 任意 python 树删除
+    if 'find' in low and ' -delete' in low:
+        return True
+    if 'rmtree' in low:
+        return True
+    # 覆写/移动关键路径
+    if any(x in low for x in ('cp /dev/zero', 'mv / /', 'mv /etc', 'mv /root')):
+        return True
+    # 内联解释器执行破坏性删除
+    if any(x in low for x in ("os.system('rm", 'os.system("rm', 'subprocess.run(["rm')):
         return True
     return False
 
@@ -90,7 +115,7 @@ def _dangerous_cmd(cmd):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 @app.route('/api/health')
 def health():
-    return jsonify({'status':'online','version':'3.14.0','platform':'LinkSec·AutoTest AI','timestamp':_now()})
+    return jsonify({'status':'online','version':'4.2.0','platform':'LinkSec·AutoTest AI','timestamp':_now()})
 
 @app.route('/api/dashboard')
 def dashboard():
@@ -129,6 +154,20 @@ def create_scan():
                 _audit('component_extract', f'扫描 {sid} 自动提取组件：新增 {created}，更新 {updated}')
         except Exception as e:
             print(f'[component_extract] 自动提取异常：{e}')
+        # v4.2.0：扫描完成后基于真实证据自动构建攻击链（无工具执行则跳过并留痕）
+        try:
+            import chain_builder
+            scan = scan_engine.get_scan(sid)
+            vulns = scan_engine.get_vulnerabilities(scan_id=sid)
+            chain, err = chain_builder.build_and_store(scan, vulns, _chains)
+            if chain:
+                _audit('chain_auto_build', f'扫描 {sid} 自动构建攻击链 {chain["id"]}'
+                                           f'（{len(chain["graph"]["nodes"])} 节点 / '
+                                           f'{len(chain["graph"]["edges"])} 边，风险 {chain["risk_score"]}）')
+            else:
+                _audit('chain_auto_build_skip', f'扫描 {sid} 跳过自动建链：{err}')
+        except Exception as e:
+            print(f'[chain_builder] 自动构建异常：{e}')
     threading.Thread(target=run_and_extract, daemon=True).start()
     _audit('scan_create', f'创建扫描任务 {sid}，目标 {target}')
     # v3.3：自动匹配资产扫描覆盖
@@ -610,22 +649,16 @@ def send_notification():
     if d.get('channel') in ('dingtalk','feishu','wechat'):
         webhook = d.get('webhook','')
         if webhook:
-            from bots import _validate_url
-            verr = _validate_url(webhook)
-            if verr:
-                n['status'] = f'URL 校验失败：{verr}'
-            else:
-                try:
-                    import urllib.request, urllib.error
-                    payload = json.dumps({'msgtype':'text','text':{'content':f"{d['title']}\n{d['message']}"}}).encode()
-                    req = urllib.request.Request(webhook, data=payload,
-                          headers={'Content-Type':'application/json'}, method='POST')
-                    urllib.request.urlopen(req, timeout=5)
-                    n['status']='sent'
-                except Exception as e:
-                    # v3.5：异常细节不外传，仅留痕
-                    print(f"[notify] webhook 发送异常：{e}")
-                    n['status']='发送失败'
+            try:
+                from bots import _fetch_with_guard
+                payload = json.dumps({'msgtype':'text','text':{'content':f"{d['title']}\n{d['message']}"}}).encode()
+                status, body = _fetch_with_guard(webhook, payload,
+                                                 {'Content-Type':'application/json'}, 5)
+                n['status'] = 'sent' if status and status < 400 else f'发送失败（{body[:60]}）'
+            except Exception as e:
+                # v3.5：异常细节不外传，仅留痕
+                print(f"[notify] webhook 发送异常：{e}")
+                n['status']='发送失败'
         else:
             n['status']='无 webhook'
     else:

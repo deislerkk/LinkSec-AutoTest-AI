@@ -1,7 +1,7 @@
 # LinkSec·AutoTest AI
 ## 自动化渗透测试平台 — Kali Linux 部署指南
 
-> **当前版本**：`v4.1.0`（后端·Go） · `v4.1.0-UI1`（界面·React+HeroUI v3） — 见 CHANGELOG
+> **当前版本**：`v4.2.0`（后端·Go/Python） · `v4.2.0-UI1`（界面） — 见 CHANGELOG
 >
 > **稳定版**：`v3.7.0`（端口 80/5000）；Ubuntu 测试版 `v3.8.0-beta.1`（端口 18080/15000）；均可同机共存。
 >

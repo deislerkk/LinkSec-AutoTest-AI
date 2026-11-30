@@ -719,6 +719,14 @@ func (e *Engine) stageBruteForce(s *model.Scan) {
 	}
 }
 
+// AddVuln v4.2.0：外部登记漏洞（agent 验证记录）。
+func (e *Engine) AddVuln(v *model.Vuln) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	v.DiscoveredAt = time.Now().Format("2006-01-02T15:04:05")
+	e.vulns[v.ID] = v
+}
+
 // addVuln 登记漏洞并关联扫描。
 func (e *Engine) addVuln(s *model.Scan, host, key, name, source string, cvss float64, sev, desc, fix string) {
 	id := fmt.Sprintf("v-%08x", e.nextID)

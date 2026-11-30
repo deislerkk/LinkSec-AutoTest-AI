@@ -261,7 +261,7 @@ body{font-size:15px;line-height:1.62}
 .boot-input,.boot-btn{font-size:14px}
 @media(max-width:1200px){.stat-grid{grid-template-columns:repeat(3,1fr)}.sidebar{width:220px}}
 @media(max-width:900px){.stat-grid{grid-template-columns:repeat(2,1fr)}.three-col-auto,.two-col{grid-template-columns:1fr}.sidebar{width:205px}.data-table{min-width:760px}}
-/* ═══ v3.14.0-UI1：HeroUI 风格覆写层（Inter 字体 / 12px 圆角 / 柔和阴影 / 焦点环 / 现代组件细节）═══ */
+/* ═══ v4.2.0-UI1：HeroUI 风格覆写层（Inter 字体 / 12px 圆角 / 柔和阴影 / 焦点环 / 现代组件细节）═══ */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 body{font-family:'Inter','JetBrains Mono',-apple-system,sans-serif;letter-spacing:.1px}
 .btn{border-radius:var(--r-md);font-weight:600;font-family:inherit;box-shadow:var(--sh-sm);transition:box-shadow .15s,transform .05s;border:1px solid transparent}
@@ -326,7 +326,7 @@ body{font-family:'Inter','JetBrains Mono',-apple-system,sans-serif;letter-spacin
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.14.0-UI1</div>
+    <div class="logo-badge">v4.2.0-UI1</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -1148,13 +1148,41 @@ async function setVulnStatus(vid, status) {
 /* ── 攻击链 ─────────────────────────────────────────────────────────────── */
 function pgChains() {
   document.getElementById('mainArea').innerHTML=`
-  <div class="page-header"><div><div class="page-title">攻击链</div><div class="page-subtitle">构建和管理渗透攻击路径</div></div>
-    <div class="header-actions"><button class="btn btn-primary" onclick="showNewChainForm()"><i class="ti ti-plus"></i>新建攻击链</button></div>
+  <div class="page-header"><div><div class="page-title">攻击链</div><div class="page-subtitle">构建和管理渗透攻击路径 · v4.2 支持基于真实扫描证据自动构建</div></div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" onclick="autoBuildChain()"><i class="ti ti-wand"></i>从扫描自动构建</button>
+      <button class="btn btn-primary" onclick="showNewChainForm()"><i class="ti ti-plus"></i>新建攻击链</button>
+    </div>
   </div>
   <div class="content" style="padding-bottom:40px">
     <div class="card-list" id="chainList">加载中…</div>
   </div>`;
   loadChains();
+}
+
+/* v4.2.0：从最近一次真实扫描自动构建攻击链（无工具执行会被后端拒绝并提示） */
+async function autoBuildChain() {
+  const scans = await api('/scans');
+  const done = (scans||[]).filter(s => ['completed','completed_with_warnings'].includes(s.status));
+  if (!done.length) { toast('暂无已完成扫描（自动构建需真实工具执行证据）','err'); return; }
+  openModal('从扫描自动构建攻击链', `
+    <div class="form-field"><label>选择扫描（仅展示已完成扫描）</label><select id="acScan" style="width:100%">
+      ${done.map(s=>`<option value="${esc(s.id)}">${esc(s.target)} · ${esc(s.profile_name)} · ${s.status}${s.status==='completed_with_warnings'?'（有警告）':''}</option>`).join('')}
+    </select></div>
+    <div style="font-size:10px;color:var(--text3);margin-bottom:10px">构建器基于真实证据（工具执行记录/主机/端口/服务/漏洞）生成 DAG 攻击链；无工具执行的扫描将被拒绝（防幻觉）</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal()">取消构建</button>
+      <button class="btn btn-primary" onclick="doAutoBuildChain()">构建攻击链</button>
+    </div>`);
+}
+async function doAutoBuildChain() {
+  const sid = document.getElementById('acScan').value;
+  try {
+    const d = await api('/chains/auto-build', {method:'POST', body: JSON.stringify({scan_id: sid})});
+    closeModal();
+    toast(`攻击链已构建：${d.graph?.nodes?.length||0} 节点 / ${d.graph?.edges?.length||0} 边（风险 ${d.risk_score}）`,'ok');
+    loadChains();
+  } catch(e) { closeModal(); toast('构建失败：'+(e.message||e),'err'); }
 }
 
 async function loadChains() {
@@ -2011,7 +2039,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.14.0-UI1'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v4.2.0-UI1'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -2828,7 +2856,7 @@ function pgAgents() {
   document.getElementById('mainArea').innerHTML = `
   <div class="page-header">
     <div><div class="page-title">智能体管理</div>
-    <div class="page-subtitle">命名智能体 · 职责与工具白名单 · 编排中心（v3.13 参照 CyberStrikeAI 模式：智能体按职责自主执行并落库）</div></div>
+    <div class="page-subtitle">命名智能体 · 职责与工具白名单 · 编排中心（智能体按职责自主执行并落库）</div></div>
     <div class="header-actions"><button class="btn btn-primary" onclick="showAgentForm()"><i class="ti ti-plus"></i>新建智能体</button></div>
   </div>
   <div class="content" style="padding-bottom:40px">
@@ -2869,7 +2897,7 @@ async function loadAgents() {
   const bt = document.getElementById('badgeAgents');
   if (bt) { const n=(list||[]).filter(a=>a.enabled).length; bt.textContent = n || ''; bt.style.display = n ? '' : 'none'; }
 }
-/* v3.13：单智能体运行——目标 + 该智能体职责/工具白名单（参照 CyberStrikeAI 自主执行模式） */
+/* v3.13：单智能体运行——目标 + 该智能体职责/工具白名单（自主执行模式） */
 async function runAgent(aid) {
   openModal(`运行智能体 ${esc(aid)}`, `
     <div class="form-group"><label class="form-label">目标 / 任务描述（该智能体按其职责与工具白名单自主执行）</label>

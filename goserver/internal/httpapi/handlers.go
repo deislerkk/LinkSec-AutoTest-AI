@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -12,7 +14,7 @@ import (
 // ── 健康检查 / 认证 ─────────────────────────────────────────────────
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"status": "online", "version": "4.0.0",
+		"status": "online", "version": "4.2.0",
 		"platform": "LinkSec·AutoTest AI (Go)", "timestamp": time.Now().Format("2006-01-02T15:04:05"),
 	})
 }
@@ -234,6 +236,10 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 	sid := s.engine.CreateScan(d.Target, d.Profile)
 	go func() {
 		s.engine.RunScan(sid)
+		// v4.2.0：扫描完成后基于真实证据自动构建攻击链
+		if chain, err := s.buildChainFromScan(sid); err == nil {
+			s.Audit("chain_auto_build", "扫描 "+sid+" 自动构建攻击链 "+fmt.Sprint(chain["id"]))
+		}
 		s.Persist()
 	}()
 	s.Audit("scan_create", "创建扫描任务 "+sid+"，目标 "+d.Target)
@@ -259,6 +265,50 @@ func (s *Server) handleStopScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
+// handleScanStream v4.2.0（F10）：SSE 实时日志流（对齐 Python /api/scans/{sid}/stream）。
+func (s *Server) handleScanStream(w http.ResponseWriter, r *http.Request) {
+	sid := pathValue(r, "sid")
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		writeJSON(w, 500, map[string]any{"error": "当前环境不支持 SSE"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+
+	last := -1
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			sc := s.engine.GetScan(sid)
+			if sc == nil {
+				fmt.Fprintf(w, "event: error\ndata: {\"error\":\"不存在\"}\n\n")
+				fl.Flush()
+				return
+			}
+			logs := sc.Logs
+			for i := last + 1; i < len(logs); i++ {
+				data, _ := json.Marshal(logs[i])
+				fmt.Fprintf(w, "data: %s\n\n", data)
+			}
+			if len(logs) > 0 {
+				last = len(logs) - 1
+			}
+			if sc.Status != "running" && sc.Status != "pending" {
+				fmt.Fprintf(w, "event: done\ndata: {\"status\":%q}\n\n", sc.Status)
+				fl.Flush()
+				return
+			}
+			fl.Flush()
+		}
+	}
+}
+
 func (s *Server) handleListVulns(w http.ResponseWriter, r *http.Request) {
 	vulns := s.engine.AllVulns()
 	out := make([]any, 0, len(vulns))
@@ -266,6 +316,16 @@ func (s *Server) handleListVulns(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, 200, map[string]any{"data": out, "total": len(out)})
+}
+
+// handleGetVuln v4.2.0（F10）：单条漏洞 GET（对齐 Python /api/vulnerabilities/{vid}）。
+func (s *Server) handleGetVuln(w http.ResponseWriter, r *http.Request) {
+	v := s.engine.GetVuln(pathValue(r, "vid"))
+	if v == nil {
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		return
+	}
+	writeJSON(w, 200, v)
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {

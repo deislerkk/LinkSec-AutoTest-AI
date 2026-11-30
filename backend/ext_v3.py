@@ -130,6 +130,13 @@ def register(app, G):
                 j['status'] = 'interrupted'
                 j['error'] = '服务重启，作业中断（请重新发起）'
                 n += 1
+        # v4.2.0（F4）：审批 executing 窗口残留回收——重启后置 failed 并清除一次性凭证
+        for a in _approvals.values():
+            if a.get('status') == 'executing':
+                a['status'] = 'failed'
+                a.pop('exec_key', None)
+                a['result'] = '服务重启，回放执行中断'
+                n += 1
         if n and _audit:
             _audit('system_boot', f'启动恢复：{n} 个运行中任务标记为 interrupted')
     _reconcile_interrupted()
@@ -360,7 +367,7 @@ def register(app, G):
         _audit('agent_toggle', f"智能体 {aid} → {'启用' if rec.get('enabled') else '禁用'}")
         return jsonify(rec)
 
-    # ── v3.13：智能体编排（参照 CyberStrikeAI 模式：命名智能体按职责+工具白名单执行）──
+    # ── v3.13：智能体编排（命名智能体按职责+工具白名单执行）──
     _SCAN_TOOL_NAMES = {'nmap', 'masscan', 'nikto', 'hydra', 'enum4linux', 'whatweb',
                         'gobuster', 'smbclient', 'nuclei', 'subfinder', 'ffuf', 'sqlmap', 'curl'}
 
@@ -425,7 +432,7 @@ def register(app, G):
         goal = (d.get('goal') or '').strip()
         if not goal:
             return jsonify({'error': '目标（goal）不能为空'}), 400
-        max_iters = min(int(d.get('max_iters', 8)), 20)
+        max_iters = min(int(d.get('max_iters', 20)), 40)  # v4.2.0：工具集扩充后放宽轮次
         executor = _scan_tool_executor(rec)
         # v3.13：以该智能体的系统提示词作为职责与行为边界
         result = ai_analyst.agent_run(goal, executor, max_iters=max_iters,
@@ -750,6 +757,9 @@ def register(app, G):
         user = getattr(request, '_user', None)
         if not user:
             return jsonify({'error': '未登录'}), 401
+        # v4.2.0（F3）：审批人角色门控——高危操作审批仅限管理员（叠加职责分离）
+        if user.get('role') != 'admin':
+            return jsonify({'error': '仅管理员可审批高危操作（角色门控）'}), 403
         if user.get('username') == _approvals.get(aid, {}).get('requester'):
             return jsonify({'error': '不能审批自己提交的申请（职责分离）'}), 403
         a, err = approvals.decide(aid, 'approve', user.get('username', ''))
@@ -764,9 +774,12 @@ def register(app, G):
         a['status'] = 'executing'
         try:
             with app.test_client() as c:
+                # v4.2.0（F6）：回放补全 Content-Type/User-Agent，保证与原始请求形态一致
                 resp = c.open(a['path'], method=a['method'], json=a['json_body'],
                               query_string=a['query_string'],
                               headers={'X-Approval-Exec': exec_key,
+                                       'Content-Type': 'application/json',
+                                       'User-Agent': 'LinkSec-HITL-Replay',
                                        'Authorization': 'Bearer ' + (rbac_mod.extract_token() or '')})
                 result = resp.get_json(silent=True)
                 approvals.record_exec(aid, 'executed' if resp.status_code < 400 else 'failed',
@@ -784,6 +797,9 @@ def register(app, G):
         user = getattr(request, '_user', None)
         if not user:
             return jsonify({'error': '未登录'}), 401
+        # v4.2.0（F3）：驳回同样限管理员
+        if user.get('role') != 'admin':
+            return jsonify({'error': '仅管理员可处理高危操作审批（角色门控）'}), 403
         a, err = approvals.decide(aid, 'deny', user.get('username', ''))
         if not a:
             return jsonify({'error': err}), 400
@@ -818,6 +834,12 @@ def register(app, G):
         c = G.get('_chains', {}).get(cid)
         if not c:
             return jsonify({'error': '不存在'}), 404
+        # v4.2.0：自动构建链携带确定性 DAG，直接返回（节点/边含权重与证据）
+        if c.get('graph'):
+            return jsonify({'id': cid, 'name': c.get('name'),
+                            'risk_score': c.get('risk_score'),
+                            'nodes': c['graph'].get('nodes', []),
+                            'edges': c['graph'].get('edges', [])})
         nodes, edges = [], []
         prev = None
         for i, s in enumerate(c.get('steps', [])):
@@ -842,6 +864,23 @@ def register(app, G):
         c.setdefault('steps', []).append(step)
         _audit('chain_step', f'攻击链 {cid} 新增步骤：{step["action"][:40]}')
         return jsonify(step), 201
+
+    # ── v4.2.0：攻击链自动构建（真实扫描证据 → DAG；无工具执行拒绝生成）──────
+    @app.route('/api/chains/auto-build', methods=['POST'])
+    def chain_auto_build():
+        import chain_builder
+        d = request.get_json(silent=True) or {}
+        sid = d.get('scan_id', '')
+        scan = scan_engine.get_scan(sid)
+        if not scan:
+            return jsonify({'error': '扫描不存在'}), 404
+        vulns = scan_engine.get_vulnerabilities(scan_id=sid)
+        chain, err = chain_builder.build_and_store(scan, vulns, G.get('_chains', {}))
+        if err:
+            return jsonify({'error': err}), 400
+        _audit('chain_auto_build', f'手动触发自动构建攻击链 {chain["id"]}'
+                                   f'（{len(chain["graph"]["nodes"])} 节点）')
+        return jsonify(chain), 201
 
     @app.route('/api/chains/<cid>/steps/<int:idx>', methods=['PUT'])
     def chain_update_step(cid, idx):
@@ -885,7 +924,7 @@ def register(app, G):
     def ai_agent():
         d = request.get_json(silent=True) or {}
         goal = d.get('goal', '')
-        max_iters = min(int(d.get('max_iters', 8)), 20)
+        max_iters = min(int(d.get('max_iters', 20)), 40)  # v4.2.0：工具集扩充后放宽轮次
         if not goal:
             return jsonify({'error': '目标不能为空'}), 400
 
@@ -916,6 +955,50 @@ def register(app, G):
             r = ai_analyst.generate_report(s)
             return (r.get('report', '') or '')[:1000]
 
+        # v4.2.0：边渗透边记录工具（事实黑板双写 + 漏洞记录）
+        def _upsert_fact(**params):
+            proj = G.get('_projects', {})
+            pids = list(proj.keys())
+            if not pids:
+                return '项目黑板不可用：暂无项目（事实保留在本次会话结果中）'
+            p = proj[pids[0]]  # 绑定最近项目（正式版按会话项目 ID 绑定）
+            facts = p.setdefault('facts', {})
+            facts[params.get('fact_key', '')] = {
+                'category': params.get('category', 'note'),
+                'summary': params.get('summary', ''),
+                'body': params.get('body', ''),
+                'updated_at': _now(),
+            }
+            p['updated_at'] = _now()
+            _audit('project_fact', f"事实落库：{params.get('fact_key', '')}")
+            return f"已写入事实 {params.get('fact_key')}（分类 {params.get('category')}）"
+
+        def _record_vuln(**params):
+            vid = _uid()
+            v = {'id': vid, 'name': params.get('name', ''),
+                 'cve': params.get('cve', 'AGENT-VERIFIED'),
+                 'cvss': {'critical': 9.5, 'high': 7.5, 'medium': 5.0, 'low': 3.0,
+                          'info': 0.0}.get(params.get('severity', 'info'), 0.0),
+                 'severity': params.get('severity', 'info'),
+                 'service': 'AGENT',
+                 'host': params.get('target', ''),
+                 'description': f"{params.get('poc', '')}（影响：{params.get('impact', '')}）",
+                 'remediation': params.get('remediation', ''),
+                 'status': 'confirmed', 'source': 'agent-verified',
+                 'discovered_at': _now()}
+            scan_engine._vulns[vid] = v
+            _audit('vuln_record', f"Agent 记录已验证漏洞：{v['name'][:60]}")
+            return f"已记录漏洞 {vid}（{params.get('severity')}）：{params.get('name', '')[:60]}"
+
+        def _get_facts(**params):
+            facts = []
+            for p in G.get('_projects', {}).values():
+                for k, f in (p.get('facts') or {}).items():
+                    if params.get('category') and f.get('category') != params['category']:
+                        continue
+                    facts.append(f"[{k}] {f.get('category')}: {f.get('summary', '')[:120]}")
+            return '事实黑板：\n' + '\n'.join(facts[:20]) if facts else '事实黑板为空'
+
         tool_executor = {
             'nmap_scan': _run_scan_sync,
             'list_assets': lambda: ('资产台账：' + ', '.join(
@@ -923,6 +1006,9 @@ def register(app, G):
                 for a in list(_assets.values())[:10]) or '空'),
             'get_scan': _get_scan,
             'create_report': _create_report,
+            'upsert_project_fact': _upsert_fact,
+            'record_vulnerability': _record_vuln,
+            'get_facts': _get_facts,
         }
         result = ai_analyst.agent_run(goal, tool_executor, max_iters=max_iters)
         # Token 计入单次对话

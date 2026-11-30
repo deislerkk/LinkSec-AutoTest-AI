@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -235,9 +239,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/scans", s.handleListScans)
 	mux.HandleFunc("POST /api/scans", s.handleCreateScan)
 	mux.HandleFunc("GET /api/scans/{sid}", s.handleGetScan)
+	mux.HandleFunc("GET /api/scans/{sid}/stream", s.handleScanStream)
 	mux.HandleFunc("POST /api/scans/{sid}/stop", s.handleStopScan)
 
 	mux.HandleFunc("GET /api/vulnerabilities", s.handleListVulns)
+	mux.HandleFunc("GET /api/vulnerabilities/{vid}", s.handleGetVuln)
 	mux.HandleFunc("POST /api/vulnerabilities/{vid}/status", s.handleVulnStatus)
 	mux.HandleFunc("GET /api/dashboard", s.handleDashboard)
 
@@ -433,7 +439,7 @@ func (s *Server) settingsSnapshot() map[string]any {
 	return out
 }
 
-// validateWebhookURL 校验 Webhook URL（对齐 Python bots._validate_url：仅 http/https + 禁 SSRF 目标）。
+// validateWebhookURL 校验 Webhook URL（v4.2.0 F7 加固：DNS 解析 + 全私网段 + 数字/八进制 IP 归一化）。
 func validateWebhookURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -443,18 +449,57 @@ func validateWebhookURL(raw string) error {
 		return fmt.Errorf("仅支持 http/https")
 	}
 	host := u.Hostname()
-	if host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "0.0.0.0" ||
-		strings.HasPrefix(host, "10.") || strings.HasPrefix(host, "192.168.") ||
-		strings.HasPrefix(host, "169.254.") {
-		return fmt.Errorf("禁止指向内网/回环地址")
+	if host == "" {
+		return fmt.Errorf("缺少主机名")
+	}
+	// 解析为 IP 列表：字面 IP（含十进制/八进制/十六进制写法）或 DNS 查询
+	ips := []net.IP{}
+	if ip := net.ParseIP(host); ip != nil {
+		ips = append(ips, ip)
+	} else if ip := parseFlexIP(host); ip != nil {
+		ips = append(ips, ip)
+	} else {
+		resolved, err := net.LookupIP(host)
+		if err != nil {
+			return fmt.Errorf("无法解析主机")
+		}
+		ips = resolved
+	}
+	for _, ip := range ips {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+			ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return fmt.Errorf("禁止指向内网/回环/保留地址：%s", ip)
+		}
 	}
 	return nil
 }
 
-// httpPostJSON 发送 JSON POST（带超时），返回状态码与响应体。
-func httpPostJSON(url string, body []byte, timeoutSec int) (int, string) {
-	client := &http.Client{Timeout: time.Duration(timeoutSec) * time.Second}
-	resp, err := client.Post(url, "application/json", strings.NewReader(string(body)))
+// parseFlexIP 归一化十进制（2130706433）、八进制（0177.0.0.1）、十六进制（0x7f000001）IP 写法。
+func parseFlexIP(s string) net.IP {
+	clean := strings.TrimPrefix(strings.TrimPrefix(s, "0x"), "0X")
+	if !regexp.MustCompile(`^[0-9]+$`).MatchString(clean) {
+		return nil
+	}
+	v, err := strconv.ParseUint(clean, 10, 32)
+	if err != nil || v > math.MaxUint32 {
+		return nil
+	}
+	return net.IPv4(byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+// httpPostJSON 发送 JSON POST（带超时与逐跳 SSRF 复校），返回状态码与响应体。
+func httpPostJSON(target string, body []byte, timeoutSec int) (int, string) {
+	client := &http.Client{
+		Timeout: time.Duration(timeoutSec) * time.Second,
+		// v4.2.0（F7）：重定向逐跳复校，禁止跳向内网
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if err := validateWebhookURL(req.URL.String()); err != nil {
+				return fmt.Errorf("重定向目标被拒绝：%v", err)
+			}
+			return nil
+		},
+	}
+	resp, err := client.Post(target, "application/json", strings.NewReader(string(body)))
 	if err != nil {
 		return 0, err.Error()
 	}

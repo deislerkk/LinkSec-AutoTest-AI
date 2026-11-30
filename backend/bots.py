@@ -119,6 +119,31 @@ def mask_channel(channel):
     return out
 
 
+# ── v4.2.0（F1 加固）：SSRF 逐跳复校 + 禁重定向绕过 ──────────────────────────
+class _GuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """重定向逐跳复校：每一跳目标都重新过 _validate_url，命中私网即拒绝。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        err = _validate_url(newurl)
+        if err:
+            raise urllib.error.HTTPError(newurl, code, f'重定向目标被拒绝：{err}', headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _fetch_with_guard(url, data, headers, timeout):
+    """带 SSRF 逐跳守卫的 POST：初始 URL 校验 + 每跳重定向复校 + 禁自动降级。"""
+    err = _validate_url(url)
+    if err:
+        return 0, f'URL 校验失败：{err}'
+    opener = urllib.request.build_opener(_GuardedRedirectHandler)
+    req = urllib.request.Request(url, data=data, headers=headers, method='POST')
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            return resp.status, resp.read(400).decode('utf-8', 'ignore')
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(400).decode('utf-8', 'ignore')
+
+
 def send_to_channel(channel, title, message, timeout=5):
     """向单个通道发送通知，返回状态字符串。"""
     ctype = channel.get('type', 'webhook')
@@ -127,13 +152,11 @@ def send_to_channel(channel, title, message, timeout=5):
         return '未配置参数'
     try:
         url, payload, headers = build_payload(ctype, cfg, title, message)
-        err = _validate_url(url)
-        if err:
-            return f'URL 校验失败：{err}'
-        req = urllib.request.Request(url, data=json.dumps(payload).encode('utf-8'),
-                                     headers=headers, method='POST')
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            body = resp.read(400).decode('utf-8', 'ignore')
+        status, body = _fetch_with_guard(url, json.dumps(payload).encode('utf-8'), headers, timeout)
+        if status == 0:
+            return body  # 校验失败信息
+        if status >= 400:
+            return f'失败 HTTP {status}：{body[:120]}'
         # 各平台返回码粗校验
         if ctype == 'dingtalk' and '"errcode":0' not in body.replace(' ', ''):
             return f'平台返回异常：{body[:120]}'
@@ -142,8 +165,6 @@ def send_to_channel(channel, title, message, timeout=5):
         if ctype == 'telegram' and '"ok":true' not in body.replace(' ', ''):
             return f'平台返回异常：{body[:120]}'
         return 'sent'
-    except urllib.error.HTTPError as e:
-        return f'失败 HTTP {e.code}：{e.read(120).decode("utf-8", "ignore")}'
     except Exception as e:
         return f'失败：{e}'
 
