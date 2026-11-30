@@ -904,8 +904,8 @@ children.push(pageBreak());
 
 // ===== 附录 K：报告导出与工具巡检（v3.10） =====
 children.push(h1("附录 K　报告导出与工具巡检（v3.10）"));
-children.push(h2("K.1　项目管理：报告预览与下载"));
-children.push(p("项目管理模块新增报告预览与多格式下载能力，报告不再局限于 Markdown："));
+children.push(h2("K.1　报告预览与下载（扫描级接口）"));
+children.push(p("扫描报告支持预览与多格式下载能力，报告不再局限于 Markdown："));
 children.push(table(
   ["格式", "实现", "说明"],
   [
@@ -916,7 +916,7 @@ children.push(table(
   ],
   [2000, 2400, 4600]
 ));
-children.push(bullet("接口：GET /api/projects/<pid>/report/preview 返回结构化内容块；GET /api/projects/<pid>/report/download?format=md|html|docx|pdf 下载指定格式。"));
+children.push(bullet("接口（扫描级）：GET /api/ai/report/<scan_id>/preview 返回结构化内容块；GET /api/ai/report/<scan_id>/export?format=md|html|docx|pdf 下载指定格式（注：v3.10 早期文档曾误写为项目级 /api/projects/<pid>/report/*，实际以扫描级为准）。"));
 children.push(bullet("前端项目详情页提供「报告预览 / 下载」操作按钮，可一次生成全套四种格式。"));
 children.push(bullet("导出模块位于 backend/report_export.py，新增依赖 python-docx==1.1.2、reportlab==4.2.5。"));
 children.push(h2("K.2　C2 / WebShell 功能收敛（新版本隐藏）"));
