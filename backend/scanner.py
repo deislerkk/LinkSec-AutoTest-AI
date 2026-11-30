@@ -232,10 +232,25 @@ class ScanEngine:
             scan['risk_score'] = round(max(scores) * 0.6 + (sum(scores) / len(scores)) * 0.4, 1)
 
         scan['progress']    = 100
-        scan['status']      = 'completed'
         scan['finished_at'] = datetime.now().isoformat()
+
+        # v3.12（KB-09/10）：执行覆盖率门槛——汇总字段不得误导
+        scan['skipped_stages'] = sorted(set(scan.pop('_skipped', [])))
+        scan['warnings'] = sum(1 for L in scan['logs'] if L.get('level') == 'warn')
+        tool_stages = [st['id'] for st in scan['stages']
+                       if st['id'] not in ('ai_analysis', 'report')]
+        if tool_stages and not scan['tools_used']:
+            scan['status'] = 'failed'
+            self._log(scan_id, 'err',
+                      '扫描失败：无任何工具实际执行（工具缺失或目标不可达）。'
+                      '请先通过「工具巡检」修复缺失工具后重试')
+            return
+        scan['status'] = 'completed_with_warnings' if scan['warnings'] else 'completed'
         self._log(scan_id, 'ok',
-            f'✅ 扫描完成。发现主机 {len(scan["hosts"])} 台，漏洞 {len(scan["vuln_ids"])} 个，风险评分 {scan["risk_score"]}/10')
+            f'✅ 扫描完成。发现主机 {len(scan["hosts"])} 台，漏洞 {len(scan["vuln_ids"])} 个，'
+            f'风险评分 {scan["risk_score"]}/10'
+            + (f'；跳过阶段 {len(scan["skipped_stages"])} 个、警告 {scan["warnings"]} 条'
+               if scan['skipped_stages'] or scan['warnings'] else ''))
 
     def stop_scan(self, scan_id: str) -> bool:
         scan = self._scans.get(scan_id)
@@ -251,6 +266,13 @@ class ScanEngine:
         return True
 
     # ──────────────────────────────────────────────────────────────
+    # v3.12（KB-09/10）：阶段跳过留痕
+    # ──────────────────────────────────────────────────────────────
+    def _mark_skip(self, scan_id, stage_id):
+        s = self._scans[scan_id]
+        s.setdefault('_skipped', []).append(stage_id)
+
+    # ──────────────────────────────────────────────────────────────
     # 阶段 1：主机发现
     # ──────────────────────────────────────────────────────────────
     def _stage_discovery(self, scan_id: str, profile: dict):
@@ -259,6 +281,7 @@ class ScanEngine:
 
         if not TOOLS['nmap']:
             self._log(scan_id, 'warn', 'nmap 未安装，跳过主机发现')
+            self._mark_skip(scan_id, 'discovery')
             return
 
         cmd = ['nmap', '-sn', '--open', '-T4', target, '-oG', '-']
@@ -300,6 +323,7 @@ class ScanEngine:
 
         if not TOOLS['nmap']:
             self._log(scan_id, 'warn', 'nmap 未安装，跳过端口扫描')
+            self._mark_skip(scan_id, 'port_scan')
             return
 
         # 对发现的主机构建目标列表（最多 50 台）
@@ -390,6 +414,7 @@ class ScanEngine:
     def _stage_service_enum(self, scan_id: str, profile: dict):
         scan = self._scans[scan_id]
         found_services = self._collect_services(scan)
+        ran = False   # v3.12（KB-09）：仅在工具实际执行后记录 tools_used
 
         # ─ SMB / NetBIOS → enum4linux ─
         smb_hosts = found_services.get('smb', [])
@@ -400,6 +425,7 @@ class ScanEngine:
                 self._log(scan_id, 'run', f'$ enum4linux -a {ip}')
                 rc, out, err = _run(['enum4linux', '-a', ip], timeout=60)
                 self._parse_enum4linux(scan_id, ip, out)
+            ran = True
         elif smb_hosts:
             self._log(scan_id, 'warn', 'enum4linux 未安装，跳过 SMB 枚举')
 
@@ -415,6 +441,7 @@ class ScanEngine:
                     if 'Anonymous FTP login allowed' in out:
                         self._add_vuln(scan_id, ip, 'ftp-anon')
                         self._log(scan_id, 'err', f'FTP 匿名登录开放：{ip}:21')
+            ran = True
 
         # ─ SNMP 社区字符串枚举 ─
         snmp_hosts = found_services.get('snmp', [])
@@ -425,9 +452,14 @@ class ScanEngine:
             rc, out, err = _run(cmd.split(), timeout=90)
             if 'public' in out.lower() or 'private' in out.lower():
                 self._log(scan_id, 'warn', f'SNMP 默认社区字符串开放：{snmp_hosts}')
+            ran = True
 
-        scan['tools_used'].append('service-enum')
-        self._log(scan_id, 'ok', '服务枚举阶段完成')
+        if ran:
+            scan['tools_used'].append('service-enum')
+            self._log(scan_id, 'ok', '服务枚举阶段完成')
+        else:
+            self._mark_skip(scan_id, 'service_enum')
+            self._log(scan_id, 'warn', '服务枚举未执行：无匹配服务或工具缺失（未记录 tools_used）')
 
     def _parse_enum4linux(self, scan_id: str, ip: str, output: str):
         """从 enum4linux 输出提取有价值的信息"""
@@ -445,18 +477,25 @@ class ScanEngine:
     # ──────────────────────────────────────────────────────────────
     def _stage_vuln_scan(self, scan_id: str, profile: dict):
         scan = self._scans[scan_id]
+        ran = False   # v3.12（KB-09）：仅在工具实际执行后记录 tools_used
 
         # ─ Nmap 漏洞脚本 ─
-        if TOOLS['nmap']:
+        if TOOLS['nmap'] and scan.get('hosts'):
             self._nmap_vuln_scripts(scan_id)
+            ran = True
 
         # ─ Nuclei ─
-        if TOOLS['nuclei']:
+        if TOOLS['nuclei'] and scan.get('hosts'):
             self._nuclei_scan(scan_id)
-        else:
+            ran = True
+        elif not TOOLS['nuclei']:
             self._log(scan_id, 'warn', 'nuclei 未安装，跳过模板漏洞扫描')
 
-        scan['tools_used'].append('vuln-scan')
+        if ran:
+            scan['tools_used'].append('vuln-scan')
+        else:
+            self._mark_skip(scan_id, 'vuln_scan')
+            self._log(scan_id, 'warn', '漏洞扫描未执行：无在线主机或 nmap/nuclei 缺失（未记录 tools_used）')
 
     def _nmap_vuln_scripts(self, scan_id: str):
         scan     = self._scans[scan_id]
@@ -626,6 +665,7 @@ class ScanEngine:
     def _stage_web_scan(self, scan_id: str, profile: dict):
         scan = self._scans[scan_id]
         web_targets = self._collect_web_targets(scan)
+        ran = False   # v3.12（KB-09）：仅在工具实际执行后记录 tools_used
 
         if not web_targets:
             self._log(scan_id, 'info', '未发现 HTTP/HTTPS 服务，跳过 Web 扫描')
@@ -641,6 +681,7 @@ class ScanEngine:
                 rc, out, err = _run(['whatweb', '-a', '3', url], timeout=30)
                 if out:
                     self._log(scan_id, 'info', f'[WhatWeb] {url}: {out[:200]}')
+                ran = True
 
             # ─ Nikto 漏洞扫描 ─
             if TOOLS['nikto']:
@@ -652,6 +693,7 @@ class ScanEngine:
                     self._parse_nikto_csv(scan_id, nikto_out, url)
                 except Exception as e:
                     self._log(scan_id, 'warn', f'Nikto 解析失败：{e}')
+                ran = True
 
             # ─ Gobuster 目录枚举 ─
             wl = self._settings.get('wordlist_small', '/usr/share/wordlists/dirb/common.txt')
@@ -662,9 +704,14 @@ class ScanEngine:
                 found_paths = re.findall(r'(/\S+)\s+\(Status:\s*(\d+)', out)
                 for path, status in found_paths[:20]:
                     self._log(scan_id, 'info', f'[Gobuster] {url}{path}  HTTP {status}')
+                ran = True
 
-        scan['tools_used'].append('web-scan')
-        self._log(scan_id, 'ok', f'Web 扫描完成（{len(web_targets)} 个目标）')
+        if ran:
+            scan['tools_used'].append('web-scan')
+            self._log(scan_id, 'ok', f'Web 扫描完成（{len(web_targets)} 个目标）')
+        else:
+            self._mark_skip(scan_id, 'web_scan')
+            self._log(scan_id, 'warn', 'Web 扫描未执行：whatweb/nikto/gobuster 均缺失（未记录 tools_used）')
 
     def _parse_nikto_csv(self, scan_id: str, csv_path: str, url: str):
         if not os.path.exists(csv_path):
@@ -715,6 +762,7 @@ class ScanEngine:
         scan = self._scans[scan_id]
         if not TOOLS['hydra']:
             self._log(scan_id, 'warn', 'hydra 未安装，跳过弱口令爆破')
+            self._mark_skip(scan_id, 'brute_force')
             return
 
         wl_pass = self._settings.get('wordlist_pass', '/usr/share/wordlists/rockyou.txt')
@@ -728,10 +776,12 @@ class ScanEngine:
                     break
             else:
                 self._log(scan_id, 'warn', f'密码字典不存在：{wl_pass}，跳过爆破')
+                self._mark_skip(scan_id, 'brute_force')
                 return
 
         threads = self._settings.get('hydra_threads', 16)
         found   = self._collect_services(scan)
+        ran = False   # v3.12（KB-09）：仅在工具实际执行后记录 tools_used
 
         # SSH 爆破
         for ip in found.get('ssh', [])[:3]:
@@ -742,6 +792,7 @@ class ScanEngine:
             self._log(scan_id, 'run', f'$ {" ".join(cmd)}')
             rc, out, err = _run(cmd, timeout=120)
             self._parse_hydra_output(scan_id, ip, 'SSH/22', out)
+            ran = True
 
         # FTP 爆破
         for ip in found.get('ftp', [])[:3]:
@@ -751,9 +802,14 @@ class ScanEngine:
             self._log(scan_id, 'run', f'$ {" ".join(cmd)}')
             rc, out, err = _run(cmd, timeout=60)
             self._parse_hydra_output(scan_id, ip, 'FTP/21', out)
+            ran = True
 
-        scan['tools_used'].append('hydra-brute')
-        self._log(scan_id, 'ok', '弱口令爆破阶段完成')
+        if ran:
+            scan['tools_used'].append('hydra-brute')
+            self._log(scan_id, 'ok', '弱口令爆破阶段完成')
+        else:
+            self._mark_skip(scan_id, 'brute_force')
+            self._log(scan_id, 'warn', '弱口令爆破未执行：无 SSH/FTP 目标（未记录 tools_used）')
 
     def _parse_hydra_output(self, scan_id: str, ip: str, service: str, output: str):
         """解析 Hydra 破解成功结果"""

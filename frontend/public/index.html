@@ -288,7 +288,7 @@ body{font-size:15px;line-height:1.62}
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v3.11.0</div>
+    <div class="logo-badge">v3.12.0</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -662,7 +662,9 @@ document.getElementById('mainModal').addEventListener('click', e => { if(e.targe
 const sevMap={critical:'sev-crit',high:'sev-high',medium:'sev-med',low:'sev-low',info:'sev-info'};
 const sevCn={critical:'严重',high:'高危',medium:'中危',low:'低危',info:'信息'};
 const statusColor={running:'var(--accent)',completed:'var(--success)',stopped:'var(--warn)',error:'var(--danger)',active:'var(--success)',pending:'var(--warn)',done:'var(--success)',failed:'var(--danger)'};
-const statusCn={running:'进行中',completed:'已完成',stopped:'已停止',error:'出错',active:'活跃',pending:'待处理',done:'完成',failed:'失败',connected:'已连接',offline:'离线'};
+const statusCn={running:'进行中',completed:'已完成',stopped:'已停止',error:'出错',active:'活跃',pending:'待处理',done:'完成',failed:'失败',connected:'已连接',offline:'离线',
+  // v3.12（KB-09/10）：执行覆盖率门槛新增状态
+  completed_with_warnings:'完成(有警告)',interrupted:'已中断'};
 
 setInterval(()=>{document.getElementById('clock').textContent=new Date().toLocaleTimeString('zh-CN',{hour12:false})},1000);
 
@@ -797,8 +799,8 @@ function pgDashboard() {
     <span style="font-size:10px;color:var(--text3);white-space:nowrap">目标</span>
     <input class="target-input" id="qTarget" placeholder="IP / CIDR / 域名 / URL">
     <select class="profile-select" id="qProfile">
-      <option value="quick_recon">🔍 快速侦察</option>
-      <option value="full_pentest" selected>⚔️ 全面渗透</option>
+      <option value="quick_recon">🔍 快速侦察（仅发现+端口，无漏洞扫描）</option>
+      <option value="full_pentest" selected>⚔️ 全面渗透（含漏洞/Web 扫描）</option>
       <option value="aggressive">💀 激进模式</option>
       <option value="stealth">🕵️ 隐匿模式</option>
       <option value="web_app_audit">🌐 Web应用审计</option>
@@ -966,8 +968,8 @@ function pgScans() {
     <span style="font-size:10px;color:var(--text3);white-space:nowrap">目标</span>
     <input class="target-input" id="scanTarget" placeholder="IP / CIDR / 域名 / URL">
     <select class="profile-select" id="scanProfile">
-      <option value="quick_recon">🔍 快速侦察</option>
-      <option value="full_pentest" selected>⚔️ 全面渗透</option>
+      <option value="quick_recon">🔍 快速侦察（仅发现+端口，无漏洞扫描）</option>
+      <option value="full_pentest" selected>⚔️ 全面渗透（含漏洞/Web 扫描）</option>
       <option value="aggressive">💀 激进模式</option>
       <option value="stealth">🕵️ 隐匿模式</option>
       <option value="web_app_audit">🌐 Web应用审计</option>
@@ -1803,9 +1805,10 @@ function pgHistory() {
         <td style="color:var(--text3)">${s.hosts?.length||0}</td>
         <td style="color:var(--danger);font-weight:700">${s.vuln_ids?.length||0}</td>
         <td style="color:${s.risk_score>=7?'var(--danger)':s.risk_score>=4?'var(--warn)':'var(--success)'};font-weight:700">${s.risk_score||0}</td>
-        <td><span class="status-badge ${s.status==='completed'?'sb-active':'sb-warn'}">${statusCn[s.status]||s.status}</span></td>
+        <td><span class="status-badge ${s.status==='completed'?'sb-active':s.status==='completed_with_warnings'?'sb-warn':s.status==='failed'?'sb-danger':'sb-warn'}">${statusCn[s.status]||s.status}${s.status==='completed_with_warnings'&&s.warnings?` ×${s.warnings}`:''}</span></td>
         <td style="color:var(--text3);font-size:10px">${s.finished_at?.slice(0,16).replace('T',' ')||'—'}</td>
-        <td><button class="btn btn-secondary btn-sm" onclick="genReport('${s.id}')">生成报告</button></td>
+        <td><button class="btn btn-secondary btn-sm" onclick="genReport('${s.id}')">生成报告</button>
+        ${(s.skipped_stages?.length)?`<button class="btn btn-secondary btn-sm" onclick="showScanLogs('${s.id}')">日志(${s.skipped_stages.length}跳过)</button>`:''}</td>
       </tr>`).join(''):`<tr><td colspan="8" style="text-align:center;color:var(--text3);padding:24px">暂无历史记录</td></tr>`}
       </tbody></table>
     </div>
@@ -1817,6 +1820,20 @@ async function genReport(sid) {
   const d=await api(`/ai/report/${sid}`,{method:'POST'});
   if(d?.report) openModal('渗透测试报告',`<div class="ai-message" style="max-height:60vh;overflow-y:auto;white-space:pre-wrap">${esc(d.report)}</div><button class="btn btn-secondary" onclick="closeModal()" style="margin-top:12px">关闭</button>`);
   else toast('报告生成失败','err');
+}
+
+/* v3.12（KB-09/10）：扫描日志弹窗——展示工具调用与跳过节段证据 */
+async function showScanLogs(sid) {
+  const s = await api(`/scans/${sid}`);
+  if (!s) return;
+  const skipped = (s.skipped_stages||[]).map(x=>esc(x)).join('、') || '无';
+  const lines = (s.logs||[]).map(l=>`<div class="t-line"><span class="t-ts">${esc((l.ts||'').slice(11,19))}</span><span class="t-tag ${l.level}">[${(l.level||'').toUpperCase()}]</span><span class="t-msg">${esc(l.message)}</span></div>`).join('');
+  openModal(`扫描日志 — ${esc(s.target)}（${esc(s.profile_name||'')}）`,
+    `<div style="font-size:11px;color:var(--text2);margin-bottom:8px">
+       实际执行工具：${(s.tools_used||[]).map(esc).join('、')||'<span style="color:var(--danger)">无</span>'}
+       · 跳过阶段：${skipped} · 警告 ${s.warnings||0} 条</div>
+     <div class="terminal" style="max-height:50vh;overflow-y:auto">${lines}</div>
+     <button class="btn btn-secondary" onclick="closeModal()" style="margin-top:10px">关闭</button>`);
 }
 
 /* ── 通知 ─────────────────────────────────────────────────────────────────── */
@@ -1879,7 +1896,7 @@ function pgSettings() {
         <div style="padding:16px">
           <div class="form-group"><label class="form-label">最大并发扫描数</label><input type="number" class="form-input" id="setConcurrent" value="3" min="1" max="10"></div>
           <div class="form-group"><label class="form-label">默认扫描配置</label><select class="form-select" style="width:100%" id="setProfile">
-            <option value="full_pentest">⚔️ 全面渗透</option><option value="quick_recon">🔍 快速侦察</option>
+            <option value="full_pentest">⚔️ 全面渗透</option><option value="quick_recon">🔍 快速侦察（仅发现+端口，无漏洞扫描）</option>
             <option value="aggressive">💀 激进模式</option><option value="stealth">🕵️ 隐匿模式</option><option value="web_app_audit">🌐 Web应用审计</option></select></div>
           <div class="form-group"><label class="form-label">扫描超时（秒）</label><input type="number" class="form-input" id="setTimeout" value="600"></div>
           <button class="btn btn-primary" onclick="saveSettings()">保存设置</button>
@@ -1947,7 +1964,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.11.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v3.12.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>

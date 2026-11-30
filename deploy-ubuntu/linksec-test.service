@@ -1,5 +1,5 @@
 [Unit]
-Description=LinkSec AutoTest AI Beta Test Backend (v3.8.0-beta.1)
+Description=LinkSec AutoTest AI Beta Test Backend (__VERSION__)
 After=network-online.target
 Wants=network-online.target
 
@@ -11,6 +11,7 @@ WorkingDirectory=/opt/linksec-test/backend
 EnvironmentFile=-/etc/linksec-test.env
 Environment=FLASK_ENV=production
 Environment=LINKSEC_DB=/var/lib/linksec-test/linksec-test.db
+# v3.12：登录 token 已改为无状态签名（itsdangerous），多 worker 不再会话分裂（KB-01 已修复）
 ExecStart=/opt/linksec-test/venv/bin/gunicorn --bind 127.0.0.1:15000 --workers 2 --threads 4 --timeout 600 app:app
 Restart=on-failure
 RestartSec=3

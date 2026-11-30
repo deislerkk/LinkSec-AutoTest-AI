@@ -16,6 +16,8 @@ LinkSec·AutoTest AI v3.3 — 扩展模块（补齐功能）
 注：未包含任何目标域名/网站拦截（如政府域名保护）功能。
 """
 import re
+import os
+import secrets
 import uuid
 
 from flask import jsonify, request, Response
@@ -94,7 +96,13 @@ def register(app, G):
     ai_analyst.bind_agents(agent_center.roster)
     storage.register('token_records', token_mod.LEDGER.records)
     storage.register('components', _components)
+    # v3.12：无状态 token 签名密钥（跨 worker 一致，修复 KB-01 会话分裂）
+    _auth_secret_store = {}
+    storage.register('auth_secret', _auth_secret_store)
     storage.load()
+
+    _secret = os.environ.get('LINKSEC_SECRET') or _auth_secret_store.get('v') or secrets.token_hex(32)
+    _auth_secret_store['v'] = _secret
 
     # ── v3.9：重启恢复校验 — 上次运行中/待处理的任务标记为 interrupted（任务持久化补强）──
     def _reconcile_interrupted():
@@ -114,7 +122,7 @@ def register(app, G):
     _reconcile_interrupted()
 
     # ── RBAC ────────────────────────────────────────────────────────────────
-    rbac = rbac_mod.RBAC(users, roles)
+    rbac = rbac_mod.RBAC(users, roles, secret=_secret)
     # 注意：get_settings() 返回副本，默认值必须写回真实 _settings（否则不生效）
     _s = scan_engine._settings
     for _k, _v in {

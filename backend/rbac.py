@@ -15,6 +15,7 @@ import time
 from functools import wraps
 
 from flask import g, jsonify, request
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 ROLE_PERMS = {
     'admin': {'*'},
@@ -82,11 +83,18 @@ def _verify_pwd(password, stored):
 
 
 class RBAC:
-    def __init__(self, users_store, roles_store, token_ttl=86400):
+    def __init__(self, users_store, roles_store, token_ttl=86400, secret=None):
         self.users = users_store    # dict: username -> user
         self.roles = roles_store    # dict: role -> {name, perms:[...]}
-        self.tokens = {}            # token -> {'user': username, 'expires': ts}
         self.token_ttl = token_ttl
+        # v3.12：无状态签名 token（itsdangerous，Flask 自带依赖）。
+        # 多 gunicorn worker 共享同一 secret → 同一 token 在任意 worker 均可校验，
+        # 修复 KB-01 会话分裂。secret 必须跨进程一致（env LINKSEC_SECRET 或 SQLite 持久化）。
+        self._serializer = URLSafeTimedSerializer(
+            secret or secrets.token_hex(32), salt='linksec-token-v3.12')
+        # 尽力而为的注销黑名单（无状态 token 的折衷：仅本进程生效；
+        # 跨 worker 注销依赖 TTL 与改密吊销，见 CHANGELOG v3.12）
+        self._revoked = set()
         self.ensure_roles()
 
     def ensure_roles(self):
@@ -110,6 +118,25 @@ class RBAC:
         }
 
     # ── 登录 / 令牌 ─────────────────────────────────────────────────────────
+    @staticmethod
+    def _pv(u):
+        """密码版本指纹：token 内嵌该值，改密后哈希变化 → 旧 token 全部失效。
+        注意：scrypt 哈希前缀仅含参数（盐在其后），必须对完整哈希做摘要。"""
+        return hashlib.sha256((u.get('pwd') or '').encode()).hexdigest()[:12]
+
+    @staticmethod
+    def _fingerprint(token):
+        """令牌指纹（黑名单用，不存明文 token）。"""
+        return hashlib.sha256(token.encode()).hexdigest()[:16]
+
+    def _load(self, token):
+        """校验签名与有效期，返回 payload 或 None。"""
+        try:
+            payload = self._serializer.loads(token, max_age=self.token_ttl)
+            return payload if isinstance(payload, dict) else None
+        except (BadSignature, SignatureExpired):
+            return None
+
     def login(self, username, password):
         u = self.users.get(username)
         if not u or u.get('status') != 'active':
@@ -119,8 +146,7 @@ class RBAC:
             return None, '密码错误'
         if upgrade:
             u['pwd'] = _make_pwd_hash(password)
-        token = secrets.token_hex(24)
-        self.tokens[token] = {'user': username, 'expires': time.time() + self.token_ttl}
+        token = self._serializer.dumps({'u': username, 'pv': self._pv(u)})
         u['last_login'] = time.strftime('%Y-%m-%dT%H:%M:%S')
         return token, None
 
@@ -135,18 +161,27 @@ class RBAC:
         return False, False
 
     def logout(self, token):
-        return self.tokens.pop(token, None) is not None
+        payload = self._load(token)
+        if payload:
+            self._revoked.add(self._fingerprint(token))
+            return True
+        return False
 
     def resolve(self, token):
         if not token:
             return None
-        t = self.tokens.get(token)
-        if not t:
+        payload = self._load(token)
+        if not payload:
             return None
-        if time.time() > t['expires']:
-            self.tokens.pop(token, None)
+        if self._fingerprint(token) in self._revoked:
             return None
-        return self.users.get(t['user'])
+        u = self.users.get(payload.get('u'))
+        if not u or u.get('status') != 'active':
+            return None
+        # v3.12：改密吊销——密码版本指纹不一致则拒绝旧 token
+        if payload.get('pv') != self._pv(u):
+            return None
+        return u
 
     def has_perm(self, user, perm):
         if not user:
@@ -174,9 +209,8 @@ class RBAC:
         u.pop('salt', None)
         u['pwd'] = _make_pwd_hash(new)
         u['must_change_password'] = False
-        # v3.7：改密后吊销该用户全部 token（防旧会话继续使用）
-        for tk in [t for t, rec in self.tokens.items() if rec.get('user') == username]:
-            self.tokens.pop(tk, None)
+        # v3.12：改密吊销由 token 内嵌密码版本指纹（pv）实现——新哈希使旧 token 校验失败，
+        # 无需（也无法）遍历进程内 token 表
         return True, None
 
     def delete_user(self, username, by):

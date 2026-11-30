@@ -19,6 +19,18 @@
 
 ## 迭代记录
 
+### v3.12.0（2026-11-30）· 完整迭代 🚀（问题知识库闭环版）
+
+- 变更范围：后端 + 前端 + 部署（KB-01/03/04/08/09/10 修复）
+- 内容：
+  1. **KB-01 修复：无状态签名 token（P0 会话分裂根治）**：登录 token 由进程内存表改为 itsdangerous 签名令牌（Flask 自带依赖，无新增包）；签名密钥 env `LINKSEC_SECRET` 优先、否则 SQLite 持久化一次生成，多 gunicorn worker 共享校验，同一 token 不再 401；token 内嵌密码版本指纹（pv=sha256(pwd)），改密自动吊销全部旧会话（保留 v3.7 安全语义）；logout 采用进程内黑名单（无状态折衷，跨 worker 注销依赖 TTL 与改密吊销，已在注释与手册注明）；deploy-ubuntu/linksec-test.service 注明多 worker 已安全
+  2. **KB-03 修复：推理模型思考预算兼容**：`LLM_THINKING` 开关（默认 disabled，DeepSeek 系请求携带 `thinking:{"type":"disabled"}`）；thinking 开启时 max_tokens 下限 4096；正文为空但存在 reasoning_content 时抛出明确诊断（提示设置 LLM_THINKING=disabled），不再静默空正文
+  3. **KB-09 修复：tools_used 真实化**：discovery/port_scan/service_enum/vuln_scan/web_scan/brute_force 仅在工具实际执行后记录 tools_used；新增 `skipped_stages` 跳过节段清单与 `warnings` 警告计数
+  4. **KB-10 修复：扫描完成门槛**：含工具阶段却 0 工具执行 → 状态置 `failed` 并给出「请先通过工具巡检修复缺失工具」指引；存在警告 → `completed_with_warnings`；前端扫描历史新增状态徽标（含警告数）与「日志(N跳过)」弹窗（展示实际执行工具/跳过节段/警告数/完整日志）；扫描配置下拉注明 quick_recon 不含漏洞扫描（KB-08 文档补强）
+  5. **KB-04 修复：部署文案版本注入**：linksec-test.service Description 改用 `__VERSION__` 占位符，install-test.sh 以 `VER` 变量注入（sed 管道，源文件保持幂等）；release.sh 版本标记环节同步更新 VER 行
+- 实测：跨 worker（双 RBAC 实例共享 secret）token 校验/改密吊销/篡改拒绝/登出黑名单；假 DeepSeek 服务端验证 thinking 参数与空正文诊断；沙箱工具缺失扫描 → failed + skipped_stages/warnings 正确；前端 JS 语法通过；bash -n 通过
+- 交付物：`LinkSec_AutoTest_AI_v3.12.0.zip`、`LinkSec_AutoTest_AI_v3.12.0-UI1_功能演示demo.html`、部署手册（附录 M：v3.12 知识库闭环修复）
+
 ### v3.11.0（2026-11-30）· 完整迭代 🚀
 
 - 变更范围：后端 + 前端 + 文档（智能体/角色补课）

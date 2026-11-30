@@ -49,6 +49,12 @@ p = 'README.md'
 h = open(p, encoding='utf-8').read()
 h = re.sub(r'当前版本.*?(?=\n)', f'当前版本**：`v{dot}`（后端） · `v{dot}`（界面） — 见 CHANGELOG', h, count=1)
 open(p, 'w', encoding='utf-8').write(h)
+
+# v3.12（KB-04）：Ubuntu 测试版安装脚本 VER 行同步（service 文案版本注入）
+p = 'deploy-ubuntu/install-test.sh'
+h = open(p, encoding='utf-8').read()
+h = re.sub(r'VER="\$\{VER:-v[^"]*"', f'VER="${{VER:-v{dot}}}"', h, count=1)
+open(p, 'w', encoding='utf-8').write(h)
 print(f'  版本标记已更新为 v{dot}')
 PY
 

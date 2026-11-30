@@ -13,6 +13,8 @@ APP_DIR=/opt/linksec-test
 WEB_DIR=/var/www/linksec-test
 DATA_DIR=/var/lib/linksec-test
 SERVICE_USER=linksec-test
+# v3.12：service 描述文案版本占位符注入（KB-04），随 release.sh 同步更新
+VER="${VER:-v3.12.0}"
 
 echo "[1/8] 安装 Ubuntu 基础依赖…"
 apt-get update
@@ -53,7 +55,8 @@ EOF
   chmod 600 /etc/linksec-test.env
 fi
 
-install -m 0644 "$SRC_DIR/deploy-ubuntu/linksec-test.service" /etc/systemd/system/linksec-test.service
+sed "s/__VERSION__/${VER}/" "$SRC_DIR/deploy-ubuntu/linksec-test.service" > /etc/systemd/system/linksec-test.service
+chmod 0644 /etc/systemd/system/linksec-test.service
 install -m 0644 "$SRC_DIR/deploy-ubuntu/nginx-linksec-test.conf" /etc/nginx/sites-available/linksec-test.conf
 ln -sfn /etc/nginx/sites-available/linksec-test.conf /etc/nginx/sites-enabled/linksec-test.conf
 

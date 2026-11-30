@@ -60,8 +60,15 @@ def resolve_config(settings):
     if not model:
         model = DEFAULT_MODELS.get(impl, 'glm-4.6')
 
+    # v3.12（KB-03）：推理模型思考开关。
+    #   disabled（默认）：DeepSeek 系请求携带 thinking:{"type":"disabled"}，避免思考 token 挤占输出预算
+    #   enabled：保留思考过程，输出预算下限提升至 4096（reasoning_content 不入正文）
+    thinking = (os.environ.get('LLM_THINKING') or 'disabled').strip().lower()
+    thinking_param = impl == 'openai_compatible' and provider.lower() in ('deepseek', 'zai')
+
     return {'provider': impl, 'model': model, 'api_key': api_key,
-            'base_url': base_url.rstrip('/') if base_url else ''}
+            'base_url': base_url.rstrip('/') if base_url else '',
+            'thinking': thinking, 'thinking_param': thinking_param}
 
 
 def _to_oa_tools(tools):
@@ -150,8 +157,14 @@ class LLMProvider:
 
     # ── OpenAI 兼容实现（GLM / DeepSeek / Kimi / OpenAI …）───────────────────
     def _chat_oa(self, system, messages, tools, max_tokens):
+        # v3.12（KB-03）：推理模型思考预算
+        thinking = self.cfg.get('thinking', 'disabled')
+        if thinking == 'enabled':
+            max_tokens = max(max_tokens, 4096)   # 思考 + 正文共享预算时提高下限
         payload = {'model': self.cfg['model'], 'messages': messages,
                    'max_tokens': max_tokens, 'stream': False}
+        if self.cfg.get('thinking_param') and thinking == 'disabled':
+            payload['thinking'] = {'type': 'disabled'}   # DeepSeek 官方参数，关闭深度思考
         if system:
             payload['messages'] = [{'role': 'system', 'content': system}] + payload['messages']
         if tools:
@@ -172,6 +185,12 @@ class LLMProvider:
         msg = choice.get('message') or {}
         u = data.get('usage') or {}
         text = (msg.get('content') or '').strip()
+        # v3.12（KB-03）：正文为空且存在 reasoning_content 时给出明确诊断，
+        # 避免「思考耗尽 max_tokens 预算」静默返回空正文
+        if not text and msg.get('reasoning_content'):
+            raise RuntimeError(
+                '正文为空：模型输出仅含 reasoning_content（思考过程耗尽 max_tokens 预算）。'
+                f'请设置环境变量 LLM_THINKING=disabled 关闭深度思考后重试（当前 max_tokens={max_tokens}）')
         blocks = []
         for tc in msg.get('tool_calls') or []:
             try:

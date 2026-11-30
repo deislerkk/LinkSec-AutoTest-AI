@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.11.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v3.12.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -163,6 +163,7 @@ const toc = [
   ["附录 J", "v3.9 多供应商与交付管线"],
   ["附录 K", "报告导出与工具巡检（v3.10）"],
   ["附录 L", "智能体与角色管理（v3.11）"],
+  ["附录 M", "v3.12 知识库闭环修复"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -190,7 +191,7 @@ children.push(table(
   [2600, 3200, 3200]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v3.11.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v3.12.0，稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -574,6 +575,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-11-30", "v3.12.0", "后端+前端+部署", "知识库闭环：无状态签名 token（KB-01）；推理模型 thinking 兼容（KB-03）；tools_used 真实化+扫描完成门槛（KB-09/10）；service 文案版本注入（KB-04）；配置阶段说明（KB-08）"],
     ["2026-11-30", "v3.11.0", "后端+前端+文档", "智能体管理（一级导航，侦察/分析/利用/报告+自定义，报告智能体五段式规范）；自定义角色+18 项权限目录 CRUD；编排联动名册"],
     ["2026-11-30", "v3.10.0", "后端+前端+工具链", "报告预览/下载（Markdown/HTML/Word/PDF）；C2/WebShell 收敛隐藏；渗透工具自动巡检（一级目录）"],
     ["2026-11-30", "v3.9.0", "后端+前端+工具链", "LLM 多供应商（GLM/DeepSeek/Kimi/千问/OpenAI/Claude）；settings 持久化+interrupted 标记；make release 管线；Postgres 迁移设计"],
@@ -985,6 +987,42 @@ children.push(table(
     ["禁用智能体后编排名册即时排除", "通过"],
     ["报告智能体提示词迁移（tpl_ver 2，含授权状态/五段式/边渗透边记录）", "通过"],
     ["前端与演示 JS 语法", "通过"],
+  ],
+  [4400, 4600]
+));
+
+children.push(pageBreak());
+
+// ===== 附录 M：v3.12 知识库闭环修复 =====
+children.push(h1("附录 M　v3.12 知识库闭环修复"));
+children.push(p("v3.12.0 为「问题知识库闭环版」，一次性修复部署验证报告与代码核查确认的 5 项问题（KB-01/03/04/09/10），并完成 KB-08 文档补强。问题台账见仓库 docs/问题知识库.md。"));
+children.push(h2("M.1　KB-01：无状态签名 token（P0 会话分裂根治）"));
+children.push(bullet("登录 token 由 gunicorn 进程内存表改为 itsdangerous 签名令牌（Flask 自带依赖，无新增组件）。"));
+children.push(bullet("签名密钥：环境变量 LINKSEC_SECRET 优先；未设置时首次启动生成并持久化到 SQLite（auth_secret 存储单元），多 worker / 多实例共享校验。"));
+children.push(bullet("改密吊销：token 内嵌密码版本指纹 pv=sha256(pwd_hash) 前 12 位，改密后旧 token 全部失效（保留 v3.7 语义）。"));
+children.push(bullet("注销：进程内黑名单（无状态令牌折衷，跨 worker 注销依赖 TTL=24h 与改密吊销）。"));
+children.push(bullet("升级说明：v3.11 及更早的旧 token 在升级重启后失效，用户需重新登录一次。"));
+children.push(h2("M.2　KB-03：推理模型思考预算兼容"));
+children.push(bullet("环境变量 LLM_THINKING：disabled（默认）——DeepSeek 系请求携带 thinking:{\"type\":\"disabled\"} 关闭深度思考，避免思考 token 挤占输出预算。"));
+children.push(bullet("enabled——保留思考过程，max_tokens 下限自动提升至 4096。"));
+children.push(bullet("正文为空且响应仅含 reasoning_content 时抛出明确诊断（提示设置 LLM_THINKING=disabled），不再静默返回空正文。"));
+children.push(h2("M.3　KB-09/10：扫描工具记录真实化与完成门槛"));
+children.push(bullet("tools_used 仅在工具实际执行后记录（修复「阶段进入即记录」的假阳性）；新增 skipped_stages（跳过节段清单）与 warnings（警告计数）。"));
+children.push(bullet("完成门槛：含工具阶段却 0 工具实际执行 → 状态置 failed 并提示先通过「工具巡检」修复缺失工具；存在警告 → completed_with_warnings。"));
+children.push(bullet("前端扫描历史：新增状态徽标（完成(有警告)×N / 失败）与「日志(N跳过)」弹窗，展示实际执行工具、跳过节段、警告数与完整日志。"));
+children.push(h2("M.4　KB-04/08：部署文案与配置说明"));
+children.push(bullet("linksec-test.service 的 Description 改用 __VERSION__ 占位符，install-test.sh 以 VER 变量注入（sed 管道，源文件保持幂等）；release.sh 版本标记时同步 VER 行。"));
+children.push(bullet("前端扫描配置下拉注明阶段差异：快速侦察（仅发现+端口，无漏洞扫描）/ 全面渗透（含漏洞/Web 扫描），避免验收误用配置。"));
+children.push(h2("M.5　实测记录（2026-11-30）"));
+children.push(table(
+  ["测试项", "结果"],
+  [
+    ["跨 worker token 校验（双 RBAC 实例共享 secret）", "通过"],
+    ["改密吊销旧 token / 篡改 token 拒绝 / logout 黑名单", "通过"],
+    ["thinking=disabled 请求携带 thinking 参数、enabled 时 max_tokens≥4096", "通过（假服务端验证）"],
+    ["reasoning_content 空正文诊断", "通过"],
+    ["沙箱工具缺失扫描 → failed + skipped_stages + warnings", "通过"],
+    ["前端 JS 语法 / install-test.sh bash 语法", "通过"],
   ],
   [4400, 4600]
 ));
