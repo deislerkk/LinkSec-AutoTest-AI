@@ -5,7 +5,10 @@ LinkSec·AutoTest AI — AI 分析模块
 """
 
 import json
+import os
 import re
+import time
+import urllib.request
 from datetime import datetime
 from token_usage import estimate_tokens
 from llm_providers import resolve_config, LLMProvider
@@ -115,6 +118,9 @@ class AIAnalyst:
         self._provider_obj = None
         self._provider_cfg = None
         self._agents_getter = None
+        # v4.3.0（M2）：外部 MCP 工具缓存（TTL 60s）
+        self._ext_tools_cache = []
+        self._ext_tools_ts = 0.0
 
     def bind_settings(self, getter):
         """绑定系统设置读取器，使 /api/settings 的 llm_* 配置即时生效。"""
@@ -290,7 +296,7 @@ class AIAnalyst:
 
     # ─── Agent 工具调用循环（v3.5：AI 通过 function calling 驱动平台工具）─────
 
-    def agent_run(self, goal, tool_executor, max_iters=8, system=None):
+    def agent_run(self, goal, tool_executor, max_iters=8, system=None, conversation_id=None):
         """自主智能体循环：AI 决策 → 调用平台工具 → 读取结果 → 继续，直至给出结论。
 
         tool_executor: {tool_name: callable(**params) -> str}
@@ -304,8 +310,53 @@ class AIAnalyst:
                     'analysis': '', 'error': '目标完整性校验失败：任务缺少可执行目标（IP/CIDR/域名/URL），已停止执行'}
         system = system or AGENT_SYSTEM_PROMPT
         if self._provider():
-            return self._real_agent(goal, tool_executor, max_iters, system)
+            return self._real_agent(goal, tool_executor, max_iters, system, conversation_id)
         return self._mock_agent(goal, tool_executor)
+
+    def _external_tools(self):
+        """v4.3.0（M2）：从 Go 后端拉取已启用 MCP 工具（OpenAI function schema，TTL 60s）。
+        无内部令牌或 Go 后端不可达时返回空（行为与 v4.2.0 一致）。"""
+        now = time.time()
+        if self._ext_tools_cache and now - self._ext_tools_ts < 60:
+            return self._ext_tools_cache
+        self._ext_tools_ts = now
+        self._ext_tools_cache = []
+        token = os.environ.get('LINKSEC_INTERNAL_TOKEN', '')
+        if not token:
+            return self._ext_tools_cache
+        go_url = os.environ.get('LINKSEC_GO_URL', 'http://127.0.0.1:15001')
+        try:
+            req = urllib.request.Request(go_url.rstrip('/') + '/api/tools',
+                                         headers={'X-LinkSec-Internal': token})
+            with urllib.request.urlopen(req, timeout=3) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+            for t in data.get('external', []):
+                self._ext_tools_cache.append({
+                    'name': t.get('name'),
+                    'description': t.get('description', ''),
+                    'input_schema': t.get('parameters',
+                                          {'type': 'object', 'properties': {}}),
+                })
+        except Exception as e:
+            print(f'[ai_analyst] 外部 MCP 工具拉取失败（回退内部白名单）：{e}')
+        return self._ext_tools_cache
+
+    def _call_external_tool(self, name, params, conversation_id):
+        """v4.3.0（M2）：外部 MCP 工具经 Go 后端 POST /api/tools/call 统一转发。"""
+        go_url = os.environ.get('LINKSEC_GO_URL', 'http://127.0.0.1:15001')
+        token = os.environ.get('LINKSEC_INTERNAL_TOKEN', '')
+        payload = json.dumps({'name': name, 'args': params or {},
+                              'conversation_id': conversation_id or ''}).encode('utf-8')
+        req = urllib.request.Request(go_url.rstrip('/') + '/api/tools/call', data=payload,
+                                     headers={'Content-Type': 'application/json',
+                                              'X-LinkSec-Internal': token})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return json.loads(resp.read().decode('utf-8'))
+        except Exception as e:
+            return {'content': '', 'is_error': True,
+                    'meta': {'gated': False, 'gate_reason': '',
+                             'error': f'外部工具调用失败：{e}'}}
 
     def _run_tool(self, tool_executor, name, params):
         try:
@@ -316,24 +367,45 @@ class AIAnalyst:
         except Exception as e:
             return f'工具执行异常：{type(e).__name__}'
 
-    def _real_agent(self, goal, tool_executor, max_iters, system=AGENT_SYSTEM_PROMPT):
+    def _real_agent(self, goal, tool_executor, max_iters, system=AGENT_SYSTEM_PROMPT, conversation_id=None):
         provider = self._provider()
         messages = [provider.user_msg(goal)]
         calls = []
         pt = ct = 0
+        # v4.3.0（M2）：内部硬编码白名单 + 动态追加外部 MCP 工具 schema
+        schemas = list(AGENT_TOOLS_SCHEMA) + self._external_tools()
+        external_names = {t['name'] for t in self._external_tools()}
         try:
             for i in range(max_iters):
                 text, blocks, stop, usage = provider.chat_tools(
-                    system, messages, AGENT_TOOLS_SCHEMA, max_tokens=1024)
+                    system, messages, schemas, max_tokens=1024)
                 pt += usage.get('prompt_tokens', 0)
                 ct += usage.get('completion_tokens', 0)
                 messages.append(provider.assistant_msg(text, blocks))
                 if stop == 'tool_use' and blocks:
                     for block in blocks:
-                        result = self._run_tool(tool_executor, block['name'], block['input'])
-                        calls.append({'tool': block['name'], 'params': block['input'],
-                                      'result': result[:300]})
-                        messages.append(provider.tool_result_msg(block['id'], result))
+                        name = block['name']
+                        if name in external_names:
+                            d = self._call_external_tool(name, block['input'], conversation_id)
+                            meta = d.get('meta') or {}
+                            result = (d.get('content') or '')[:2000]
+                            if meta.get('gated'):
+                                result = f"[门控拒绝] {meta.get('gate_reason', '')}（调用未执行）"
+                            calls.append({'tool': name, 'params': block['input'],
+                                          'result': result[:300], 'external': True,
+                                          'server': meta.get('server'),
+                                          'tool_name': meta.get('tool'),
+                                          'args_summary': meta.get('args_summary'),
+                                          'result_summary': meta.get('result_summary'),
+                                          'elapsed_ms': meta.get('elapsed_ms'),
+                                          'gated': meta.get('gated'),
+                                          'gate_reason': meta.get('gate_reason')})
+                            messages.append(provider.tool_result_msg(block['id'], result))
+                        else:
+                            result = self._run_tool(tool_executor, name, block['input'])
+                            calls.append({'tool': name, 'params': block['input'],
+                                          'result': result[:300]})
+                            messages.append(provider.tool_result_msg(block['id'], result))
                     continue
                 return {'success': True, 'iterations': i + 1, 'tool_calls': calls,
                         'analysis': text,

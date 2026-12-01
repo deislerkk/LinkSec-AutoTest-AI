@@ -2,6 +2,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"linksec/goserver/internal/config"
+	"linksec/goserver/internal/mcpclient"
 	"linksec/goserver/internal/model"
 	"linksec/goserver/internal/rbac"
 	"linksec/goserver/internal/scanner"
@@ -50,6 +52,7 @@ type Server struct {
 	bots          *kvUnit
 	agents        *kvUnit
 	agentRuns     []map[string]any
+	mcp           *mcpclient.Manager // v4.3.0：外部 MCP 客户端
 	codeAuditJobs *kvUnit
 	ledger        *kvUnit // token 台账记录
 }
@@ -141,6 +144,18 @@ func New(cfg *config.Config) (*Server, error) {
 		return b
 	})
 
+	// v4.3.0（M2）：外部 MCP 客户端（无配置时退化为空实现）
+	mcpMgr, err := mcpclient.New(mcpclient.DefaultPath())
+	if err != nil {
+		return nil, err
+	}
+	s.mcp = mcpMgr
+	go func() {
+		startCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		mcpMgr.Start(startCtx)
+	}()
+
 	// 重启中断标记（对齐 v3.9 语义）
 	for _, sc := range s.engine.AllScans() {
 		if sc.Status == "running" || sc.Status == "pending" {
@@ -166,6 +181,7 @@ func backendName(cfg *config.Config) string {
 // Close 持久化并关闭。
 func (s *Server) Close() {
 	s.Persist()
+	s.mcp.Close()
 	s.store.Close()
 }
 
@@ -271,10 +287,33 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 
+	mux.HandleFunc("GET /api/tools", s.handleListAgentTools)
+	mux.HandleFunc("POST /api/tools/call", s.handleToolsCall)
+
 	var h http.Handler = mux
 	h = s.cors(h)
 	h = s.rbac.Gate(h)
+	// internalAuth 必须在最外层：先注入内部服务身份，再进入鉴权门
+	h = s.internalAuth(h)
 	return h
+}
+
+// internalAuth 内部服务间认证（v4.3.0 M2）：
+// 配置了 LINKSEC_INTERNAL_TOKEN 时，携带 X-LinkSec-Internal 同值头的请求
+// 以内部服务身份（admin 权限）通过鉴权门，供 Python 后端转发外部 MCP 工具。
+func (s *Server) internalAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.InternalToken != "" &&
+			r.Header.Get("X-LinkSec-Internal") == s.cfg.InternalToken {
+			internalUser := &model.User{
+				ID: "internal-service", Username: "internal-service",
+				Name: "内部服务（Python 后端）", Role: "admin", Status: "active",
+			}
+			next.ServeHTTP(w, rbac.WithUser(r, internalUser))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ── 工具函数 ─────────────────────────────────────────────────────────

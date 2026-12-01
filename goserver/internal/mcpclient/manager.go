@@ -65,6 +65,13 @@ func New(cfgPath string) (*Manager, error) {
 	return m, nil
 }
 
+// SetSessionUsage v4.3.0：设定会话已用外部调用次数（测试与运维诊断用）。
+func (m *Manager) SetSessionUsage(conversationID string, n int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sessions[conversationID] = n
+}
+
 // Config 返回当前生效配置（供 /api/tools 展示与诊断）。
 func (m *Manager) Config() *Config { return m.cfg }
 

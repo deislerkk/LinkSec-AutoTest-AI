@@ -1010,11 +1010,13 @@ def register(app, G):
             'record_vulnerability': _record_vuln,
             'get_facts': _get_facts,
         }
-        result = ai_analyst.agent_run(goal, tool_executor, max_iters=max_iters)
+        conv_id = d.get('conversation_id') or f'conv_{_uid()}'
+        # v4.3.0（M2）：透传会话 ID（外部 MCP 工具调用预算按会话计数）
+        result = ai_analyst.agent_run(goal, tool_executor, max_iters=max_iters,
+                                      conversation_id=conv_id)
         # Token 计入单次对话
         if result.get('usage'):
             u = result['usage']
-            conv_id = d.get('conversation_id') or f'conv_{_uid()}'
             token_mod.LEDGER.record('conversation', conv_id, goal[:40],
                                     result.get('model', 'unknown'),
                                     u.get('prompt_tokens', 0), u.get('completion_tokens', 0),

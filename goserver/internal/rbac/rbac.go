@@ -407,6 +407,11 @@ func (m *Manager) Gate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// v4.3.0（M2）：上游中间件已注入内部服务身份时直接放行
+		if CurrentUser(r) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
 		u := m.Resolve(bearer(r))
 		if u == nil {
 			writeErr(w, http.StatusUnauthorized, "未登录或会话已过期")
@@ -451,6 +456,11 @@ const userKey ctxKey = 1
 
 func withUser(r *http.Request, u *model.User) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), userKey, u))
+}
+
+// WithUser v4.3.0（M2）：注入已认证用户（内部服务间调用）。
+func WithUser(r *http.Request, u *model.User) *http.Request {
+	return withUser(r, u)
 }
 
 // CurrentUser 从请求上下文取当前用户（nil = 未登录）。

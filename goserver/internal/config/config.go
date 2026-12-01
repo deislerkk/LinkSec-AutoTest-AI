@@ -16,6 +16,8 @@ type Config struct {
 	LLMBaseURL  string
 	LLMThinking string
 	StaticDir   string // 前端静态目录（可选）
+	// v4.3.0（M2）：内部服务间调用令牌（Python 后端经 /api/tools* 转发 MCP 时使用）
+	InternalToken string
 }
 
 func FromEnv() *Config {
@@ -30,6 +32,7 @@ func FromEnv() *Config {
 		LLMAPIKey:   os.Getenv("LLM_API_KEY"),
 		LLMBaseURL:  os.Getenv("LLM_BASE_URL"),
 		LLMThinking: getenv("LLM_THINKING", "disabled"),
+		InternalToken: os.Getenv("LINKSEC_INTERNAL_TOKEN"),
 	}
 	return c
 }
