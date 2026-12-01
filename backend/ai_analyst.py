@@ -385,10 +385,12 @@ class AIAnalyst:
                 if stop == 'tool_use' and blocks:
                     for block in blocks:
                         name = block['name']
-                        if name in external_names:
+                        # v4.3.0（M3）：mcp__* 名称一律经 Go 网关转发 —— 已启用工具直接执行，
+                        # 未启用/未放行工具由 Go 侧确定性门控拒绝并返回门控原因（防御幻觉调用）。
+                        if name in external_names or name.startswith('mcp__'):
                             d = self._call_external_tool(name, block['input'], conversation_id)
                             meta = d.get('meta') or {}
-                            result = (d.get('content') or '')[:2000]
+                            result = (d.get('content') or d.get('error') or '')[:2000]
                             if meta.get('gated'):
                                 result = f"[门控拒绝] {meta.get('gate_reason', '')}（调用未执行）"
                             calls.append({'tool': name, 'params': block['input'],

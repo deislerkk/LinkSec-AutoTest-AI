@@ -11,12 +11,32 @@ fi
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR=/opt/linksec-go
 SERVICE_USER=linksec-go
-VER="${VER:-v4.0.0}"
+VER="${VER:-v4.3.0}"
 
-echo "[1/5] 安装 Go 工具链（构建期需要，运行期无需）…"
-if ! command -v go >/dev/null 2>&1; then
+GO_VER_MIN=1.24.4
+GO_TARBALL=go1.24.4.linux-amd64.tar.gz
+GO_TARBALL_SHA256=77e5da33bb72aeaef1ba4418b6fe511bc4d041873cbf82e5aa6318740df98717
+
+echo "[1/5] 检查 Go 工具链（v4.3.0 起构建需要 Go ≥ ${GO_VER_MIN}，运行期无需）…"
+need_go() {
+  command -v go >/dev/null 2>&1 || return 1
+  local have want
+  have=$(go version | awk '{print $3}' | sed 's/^go//')
+  want=$GO_VER_MIN
+  [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | head -1)" = "$want" ] || return 1
+}
+if ! need_go; then
+  echo "  当前 Go 不满足要求，下载官方 go${GO_VER_MIN} 工具链（SHA256 校验）…"
   apt-get update -qq
-  apt-get install -y -qq golang-go >/dev/null
+  command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl >/dev/null
+  command -v sha256sum >/dev/null 2>&1 || apt-get install -y -qq coreutils >/dev/null
+  cd /tmp
+  curl -fsSL -o "$GO_TARBALL" "https://dl.google.com/go/$GO_TARBALL"
+  echo "$GO_TARBALL_SHA256  $GO_TARBALL" | sha256sum -c - >/dev/null
+  rm -rf /opt/go && mkdir -p /opt/go
+  tar -C /opt/go --strip-components=1 -xzf "$GO_TARBALL"
+  export PATH=/opt/go/bin:$PATH
+  go version
 fi
 
 echo "[2/5] 创建服务用户与目录…"
@@ -27,7 +47,7 @@ mkdir -p "$APP_DIR" /var/lib/linksec-go
 
 echo "[3/5] 构建单二进制（CGO_ENABLED=0，纯静态）…"
 cd "$SRC_DIR/goserver"
-CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$APP_DIR/linksec-go" ./cmd/linksec
+GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$APP_DIR/linksec-go" ./cmd/linksec
 
 echo "[4/5] 生成配置与服务…"
 cat > /etc/linksec-go.env <<'EOF'
@@ -39,6 +59,10 @@ LINKSEC_GO_ADDR=127.0.0.1:15001
 LINKSEC_DB=/var/lib/linksec-go/linksec-go.db
 # token 签名密钥（不设置则首次启动生成并持久化到 DB）
 # LINKSEC_SECRET=change-me
+# 内部服务令牌（Python 版后端转发外部 MCP 工具调用时使用，须与 Python 侧一致）
+# LINKSEC_INTERNAL_TOKEN=change-me
+# MCP 客户端配置（可选；缺省无 MCP 能力，平台行为不变）
+# LINKSEC_MCP_CONFIG=/opt/linksec-go/mcp.json
 # LLM 供应商（与 Python 版一致：LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL/LLM_THINKING）
 EOF
 chmod 600 /etc/linksec-go.env

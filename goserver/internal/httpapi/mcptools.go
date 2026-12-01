@@ -61,10 +61,17 @@ func externalToolName(server, tool string) string {
 }
 
 // resolveExternalTool 按函数名解析 server/tool（以 Manager.Tools 注册表为准，避免名字解析歧义）。
+// v4.3.0（M3）：注册表未命中但 server 在配置中声明（enabled=false 或未放行）时仍解析成功，
+// 由 Manager.Call 内的确定性门控拒绝并返回门控原因（防御 LLM 幻觉调用未放行工具）。
 func (s *Server) resolveExternalTool(name string) (server, tool string, ok bool) {
 	for _, t := range s.mcp.Tools() {
 		if externalToolName(t.Server, t.Name) == name {
 			return t.Server, t.Name, true
+		}
+	}
+	if rest, found := strings.CutPrefix(name, "mcp__"); found {
+		if i := strings.Index(rest, "__"); i > 0 && s.mcp.ServerExists(rest[:i]) {
+			return rest[:i], rest[i+2:], true
 		}
 	}
 	return "", "", false
@@ -73,7 +80,7 @@ func (s *Server) resolveExternalTool(name string) (server, tool string, ok bool)
 // handleListAgentTools GET /api/tools：内部 + 外部工具合并清单。
 func (s *Server) handleListAgentTools(w http.ResponseWriter, r *http.Request) {
 	internal := internalToolSchemas()
-	var external []map[string]any
+	external := []map[string]any{} // 保证 JSON 序列化为 [] 而非 null（无 MCP 配置时外部工具为空）
 	for _, t := range s.mcp.Tools() {
 		params := t.Parameters
 		if params == nil {

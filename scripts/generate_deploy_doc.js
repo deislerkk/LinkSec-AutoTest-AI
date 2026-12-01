@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.2.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.3.0", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -167,6 +167,7 @@ const toc = [
   ["附录 N", "v3.13 小改版（收敛/自动修复/编排/demo PDF）"],
   ["附录 O", "v3.14 源码审计与 HeroUI 升级"],
   ["附录 P", "v4.0 Go 后端（Go 化 + Postgres 里程碑）"],
+  ["附录 Q", "外部 MCP 工具（v4.3.0）"],
 ];
 for (const [no, title] of toc) {
   children.push(new Paragraph({ spacing: { after: 80 }, children: [new TextRun({ text: `${no}　${title}`, size: 22, font: FONT, color: "333333" })] }));
@@ -195,7 +196,7 @@ children.push(table(
   [2800, 3200, 3000]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v4.2.0（后端·Go/Python，界面 v4.2.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.3.0（后端·Go/Python，界面 v4.2.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -564,6 +565,8 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-12-01", "v4.3.0", "后端+部署+文档", "MCP 客户端能力：mcp.json 双传输（stdio/streamable HTTP）；确定性门控（enabled/allowlist/32KB 参数/会话预算/超时/50KB 截断落盘）；GET /api/tools 合并清单 + POST /api/tools/call 统一执行；agent 动态接入外部工具并记录证据链；最小可复现示例 scripts/mcp_demo/"],
+    ["2026-11-30", "v4.2.0", "后端+前端+文档", "安全审计 F1-F10 闭环；攻击链自动构建（真实证据 DAG + 防幻觉门控）；Go 真实 LLM 编排；agent 边渗透边记录（事实黑板/已验证漏洞）"],
     ["2026-11-30", "v4.0.0", "后端+部署+文档", "Go 化 + Postgres 合并里程碑：goserver/ 114 路由契约对齐（前端零改动）、SQLite/Postgres 双后端、单二进制部署、四格式报告导出"],
     ["2026-11-30", "v3.14.0-UI1", "纯 UI", "HeroUI 流行设计语言升级（#006FEE 主色/Inter 字体/12px 圆角/柔和阴影/焦点环），附 Claude Desktop 接 HeroUI MCP 指南"],
     ["2026-11-30", "v3.14.0", "后端+前端+demo", "自然语言源码审计（移植 ocr-agent 编排模式：NL→计划→异步审计→可视化；ocr CLI 真实引擎 + 演示引擎降级）"],
@@ -1121,6 +1124,71 @@ children.push(...code([
   "    ├── report/           报告导出 md/html/docx/pdf",
   "    └── httpapi/          114 路由与状态装配",
 ]));
+
+children.push(pageBreak());
+
+// ===== 附录 Q：外部 MCP 工具（v4.3.0） =====
+children.push(h1("附录 Q　外部 MCP 工具（v4.3.0）"));
+children.push(h2("Q.1　功能概述"));
+children.push(p("v4.3.0 为 Go 后端新增 MCP 客户端模块（goserver/internal/mcpclient/）：平台按配置连接外部 MCP 服务器（stdio 与 streamable HTTP 两种传输），把外部 MCP 工具动态注册进 AI 智能体的工具体系，智能体循环可调用外部工具，每次调用（含被门控拒绝的调用）都会记录为攻击链证据节点（证据链 agent-tools-evidence）。"));
+children.push(p("平台自身不对外提供 MCP 服务端能力，仅作为客户端消费外部 MCP 工具。无 mcp.json 配置文件时平台行为与旧版本完全一致。"));
+children.push(h2("Q.2　配置 mcp.json"));
+children.push(p("配置文件路径：goserver 工作目录下的 mcp.json（可用环境变量 LINKSEC_MCP_CONFIG 指定）。仓库内提供 goserver/mcp.json.example 模板。字段说明："));
+children.push(table(
+  ["字段", "说明"],
+  [
+    ["name", "server 名称（工具函数名使用 mcp__<server>__<tool> 前缀）"],
+    ["transport", "传输类型：stdio（平台自启动子进程）或 http（streamable HTTP）"],
+    ["command / args / env", "stdio 专用：启动命令、参数、附加环境变量"],
+    ["url", "http 专用：streamable HTTP 端点（如 http://127.0.0.1:9000/mcp）"],
+    ["enabled", "是否启用（false 时其工具不可见、调用被确定性拒绝）"],
+    ["tools_allowlist", "工具白名单（可选；配置后仅放行的工具对外可见、可调用）"],
+  ],
+  [2400, 5000]
+));
+children.push(p("全局参数：max_calls_per_session（每会话外部调用预算，默认 50）、call_timeout_seconds（单次调用超时，默认 30）、result_dir（超限结果落盘目录，默认 data/tool_results/）。"));
+children.push(h2("Q.3　安全门控（代码级强制）"));
+children.push(table(
+  ["门控项", "规则"],
+  [
+    ["enabled", "enabled=false 的 server 一律拒绝调用（门控原因随响应与证据记录返回）"],
+    ["tools_allowlist", "未放行的工具一律拒绝"],
+    ["参数大小", "单次调用参数 JSON 上限 32KB"],
+    ["会话预算", "每 agent 会话外部工具调用次数上限（默认 50）"],
+    ["超时", "单次调用超时（默认 30s，可配）"],
+    ["结果大小", "结果上限 50KB，超出截断并把完整内容落盘到 data/tool_results/"],
+  ],
+  [2400, 5600]
+));
+children.push(h2("Q.4　API 与示例"));
+children.push(p("两个新 API 仅供内部服务调用（需请求头 X-LinkSec-Internal: <LINKSEC_INTERNAL_TOKEN>，未配置令牌时返回 401）："));
+children.push(p("GET /api/tools —— 返回内部工具白名单 + 已启用外部 MCP 工具的 OpenAI function schema 合并清单。"));
+children.push(...code([
+  'curl http://127.0.0.1:15001/api/tools -H "X-LinkSec-Internal: <token>"',
+  '# {"internal":[7 项],"external":[{"name":"mcp__fs__read_file",...}],"total":...}',
+]));
+children.push(p("POST /api/tools/call —— 统一执行入口（name 为外部工具函数名）。响应含 content 与 meta（server/tool/args_summary/result_summary/elapsed_ms/gated/gate_reason）。"));
+children.push(...code([
+  'curl -X POST http://127.0.0.1:15001/api/tools/call \\',
+  '  -H "X-LinkSec-Internal: <token>" -H "Content-Type: application/json" \\',
+  '  -d \'{"name":"mcp__fs__read_file","args":{"path":"/srv/probe.txt"},"conversation_id":"conv-1"}\'',
+  '# {"content":"...文件内容...","is_error":false,"meta":{"server":"fs","tool":"read_file",',
+  '#   "args_summary":"{...}","result_summary":"...","elapsed_ms":7,"gated":false}}',
+]));
+children.push(p("Python 版后端通过同一组 API 转发：智能体循环（_real_agent）动态追加外部工具 schema，mcp__* 调用统一经 Go 网关执行；被门控拒绝时，门控原因写入 agent 返回的 tool_calls 记录。"));
+children.push(h2("Q.5　最小可复现示例（filesystem MCP）"));
+children.push(p("仓库内 scripts/mcp_demo/ 提供端到端演示：接入 filesystem MCP 服务器，智能体实际调用一次外部工具并输出证据记录（含 stub LLM，无需真实 API Key）。步骤："));
+children.push(bullet("安装依赖：npm install @modelcontextprotocol/server-filesystem（Node 22+）。"));
+children.push(bullet("配置 mcp.json：启用 fs 服务器并设置 tools_allowlist。"));
+children.push(bullet("启动 goserver（设置 LINKSEC_MCP_CONFIG / LINKSEC_INTERNAL_TOKEN）与 stub LLM。"));
+children.push(bullet("启动 Python 后端（LLM_BASE_URL 指向 stub），创建智能体任务，观察 tool_calls 与证据链 agent-tools-evidence。"));
+children.push(h2("Q.6　已知限制"));
+children.push(bullet("并发：单个 MCP server 的会话串行复用（调用级互斥）；多 server 之间并行。"));
+children.push(bullet("stdio 传输：子进程由平台直接拉起，command 需在 PATH 中（Windows 下注意 npx/npm 脚本需用 cmd 包装或绝对路径）；子进程崩溃后下次调用自动重建会话。"));
+children.push(bullet("http 传输：仅 streamable HTTP（2025-06-18 协议）；服务端需支持 POST 会话流与 SSE。"));
+children.push(bullet("外部工具清单缓存 60s（Python 侧 TTL）；修改 mcp.json 需重启 goserver 生效。"));
+children.push(bullet("构建依赖：MCP 客户端使用 modelcontextprotocol/go-sdk v1.4.0，构建需要 Go 1.24+（deploy-go/install.sh 已自动处理）。"));
+children.push(bullet("会话预算按 conversation_id 计数；conversation_id 为空时不计预算（仍受其余门控约束）。"));
 
 children.push(new Paragraph({ spacing: { before: 400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "— 全文完 —", color: "808080", size: 20, font: FONT })] }));
 

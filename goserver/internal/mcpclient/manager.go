@@ -75,6 +75,13 @@ func (m *Manager) SetSessionUsage(conversationID string, n int) {
 // Config 返回当前生效配置（供 /api/tools 展示与诊断）。
 func (m *Manager) Config() *Config { return m.cfg }
 
+// ServerExists v4.3.0（M3）：server 是否在配置中声明（含 enabled=false 的 server）。
+// 供 HTTP 层把未启用/未放行 server 的调用转发到 Call 的统一门控路径。
+func (m *Manager) ServerExists(name string) bool {
+	_, ok := m.servers[name]
+	return ok
+}
+
 // Start 启动所有 enabled 服务器并拉取工具清单（失败仅记日志，不阻断平台启动）。
 func (m *Manager) Start(ctx context.Context) {
 	for name, e := range m.servers {

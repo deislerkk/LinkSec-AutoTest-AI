@@ -47,10 +47,12 @@ func (m *Manager) Call(ctx context.Context, serverName, toolName string, args js
 
 	e, ok := m.servers[serverName]
 	if !ok {
-		return CallResult{}, gated(meta, start, "server 未在 mcp.json 中配置"), fmt.Errorf("server 未配置：%s", serverName)
+		res, m2 := gated(meta, start, "server 未在 mcp.json 中配置")
+		return res, m2, fmt.Errorf("server 未配置：%s", serverName)
 	}
 	if !e.cfg.Enabled {
-		return CallResult{}, gated(meta, start, "server 未启用（enabled=false）"), fmt.Errorf("server 已禁用：%s", serverName)
+		res, m2 := gated(meta, start, "server 未启用（enabled=false）")
+		return res, m2, fmt.Errorf("server 已禁用：%s", serverName)
 	}
 	if len(e.cfg.ToolsAllowlist) > 0 {
 		allow := false
@@ -61,11 +63,13 @@ func (m *Manager) Call(ctx context.Context, serverName, toolName string, args js
 			}
 		}
 		if !allow {
-			return CallResult{}, gated(meta, start, "工具未在 tools_allowlist 中放行"), fmt.Errorf("工具被 allowlist 拒绝：%s", toolName)
+			res, m2 := gated(meta, start, "工具未在 tools_allowlist 中放行")
+			return res, m2, fmt.Errorf("工具被 allowlist 拒绝：%s", toolName)
 		}
 	}
 	if len(args) > MaxArgsBytes {
-		return CallResult{}, gated(meta, start, fmt.Sprintf("参数 JSON 超限（%d > %d 字节）", len(args), MaxArgsBytes)), fmt.Errorf("参数过大")
+		res, m2 := gated(meta, start, fmt.Sprintf("参数 JSON 超限（%d > %d 字节）", len(args), MaxArgsBytes))
+		return res, m2, fmt.Errorf("参数过大")
 	}
 
 	// 会话预算
@@ -78,12 +82,14 @@ func (m *Manager) Call(ctx context.Context, serverName, toolName string, args js
 			budget = DefaultBudget
 		}
 		if used >= budget {
-			return CallResult{}, gated(meta, start, fmt.Sprintf("会话外部工具调用次数已达上限（%d）", budget)), fmt.Errorf("会话预算耗尽")
+			res, m2 := gated(meta, start, fmt.Sprintf("会话外部工具调用次数已达上限（%d）", budget))
+			return res, m2, fmt.Errorf("会话预算耗尽")
 		}
 	}
 
 	if err := e.connect(ctx); err != nil {
-		return CallResult{}, gated(meta, start, "连接失败："+err.Error()), err
+		res, m2 := gated(meta, start, "连接失败："+err.Error())
+		return res, m2, err
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, time.Duration(e.cfg.TimeoutSeconds)*time.Second)
@@ -187,9 +193,10 @@ func summarize(s string, n int) string {
 	return s[:n] + "…"
 }
 
-func gated(meta Meta, start time.Time, reason string) Meta {
+func gated(meta Meta, start time.Time, reason string) (CallResult, Meta) {
 	meta.Gated = true
 	meta.GateReason = reason
 	meta.ElapsedMs = time.Since(start).Milliseconds()
-	return meta
+	meta.ResultSummary = "门控拒绝：" + reason
+	return CallResult{Content: "[门控拒绝] " + reason}, meta
 }

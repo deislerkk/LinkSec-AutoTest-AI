@@ -25,3 +25,9 @@ Thumbs.db
 # 前端依赖（本地 npm install 生成）
 node_modules/
 frontend-react/node_modules/
+
+# MCP 演示运行产物（scripts/mcp_demo/demo.sh 生成）
+scripts/mcp_demo/node_modules/
+scripts/mcp_demo/data/
+scripts/mcp_demo/mcp.json
+scripts/mcp_demo/fsroot/

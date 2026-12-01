@@ -1,0 +1,30 @@
+{
+  "max_calls_per_session": 50,
+  "call_timeout_seconds": 30,
+  "result_dir": "./data/tool_results",
+  "servers": [
+    {
+      "name": "fs",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./fsroot"],
+      "enabled": true,
+      "tools_allowlist": ["read_file", "list_directory", "write_file", "search_files"]
+    },
+    {
+      "name": "locked-server",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "./fsroot"],
+      "enabled": false,
+      "tools_allowlist": ["read_file"]
+    },
+    {
+      "name": "http-demo",
+      "transport": "http",
+      "url": "http://127.0.0.1:9000/mcp",
+      "enabled": false,
+      "tools_allowlist": []
+    }
+  ]
+}

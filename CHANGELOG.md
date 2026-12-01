@@ -19,6 +19,17 @@
 
 ## 迭代记录
 
+### v4.3.0（2026-12-01）· 完整迭代 🚀（MCP 客户端：外部工具接入智能体工具体系）
+
+- 变更范围：后端（Go + Python）+ 部署手册 + 文档
+- 内容：
+  1. **MCP 客户端模块**：新增 `goserver/internal/mcpclient/` —— `mcp.json` 配置（stdio 自启动子进程 / streamable HTTP 双传输）、进程生命周期与会话握手、工具清单拉取与缓存；唯一新增依赖 `modelcontextprotocol/go-sdk v1.4.0`（构建需 Go 1.24+，`deploy-go/install.sh` 已自动适配）
+  2. **确定性安全门控（代码级，非提示词级）**：`enabled=false` 一律拒绝；`tools_allowlist` 白名单；单次参数 JSON 32KB 上限；每会话外部调用预算（默认 50）；单次超时（默认 30s）；结果 50KB 截断并落盘 `data/tool_results/`
+  3. **接入 agent 工具体系**：Go 新增 `GET /api/tools`（内部白名单 7 项 + 外部 MCP 工具 OpenAI function schema 合并清单）与 `POST /api/tools/call`（统一执行入口，返回证据元数据）；Python `_real_agent` 动态追加外部工具 schema、`mcp__*` 调用统一经 Go 网关转发（门控拒绝原因写入 tool_calls）；每次外部调用（含被门控拒绝）追加攻击链证据链 `agent-tools-evidence` 证据节点
+  4. **内部服务鉴权**：`LINKSEC_INTERNAL_TOKEN` + `X-LinkSec-Internal` 请求头（Python↔Go 服务间调用，未配置令牌 401）
+  5. **验收闭环（5/5）**：① 无 mcp.json 冒烟与 v4.2.0 行为一致；② filesystem MCP 端到端（智能体真实调用外部工具 → 结果 + 证据记录可查，附日志摘录）；③ 门控冒烟（enabled=false 拒绝原因入 tool_calls 与证据链）；④ Python mock 模式回归与 v4.2.0 一致；⑤ 交付说明（文件清单 / API 示例 / 已知限制，见 `docs/v4.3.0-MCP接入交付说明.md`）
+  6. **文档与示例**：部署手册新增「附录 Q　外部 MCP 工具（v4.3.0）」；最小可复现示例 `scripts/mcp_demo/`（filesystem MCP + stub LLM，无需真实 API Key）
+
 ### v4.2.0（2026-11-30）· 完整迭代 🚀（安全闭环 + 真实攻击链 + AI 编排打通）
 
 - 变更范围：后端（Python + Go）+ 前端 + 文档

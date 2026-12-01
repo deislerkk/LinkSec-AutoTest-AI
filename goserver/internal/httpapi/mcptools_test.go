@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"net/http/httptest"
 	"os"
@@ -27,11 +28,18 @@ func newTestServer(t *testing.T, allowlist []string) *Server {
 		"max_calls_per_session": 50,
 		"call_timeout_seconds":  30,
 		"result_dir":            filepath.Join(dir, "tool_results"),
-		"servers": []map[string]any{{
-			"name": "fake-stdio", "transport": "stdio",
-			"command": "node", "args": []string{abs},
-			"enabled": true, "tools_allowlist": allowlist,
-		}},
+		"servers": []map[string]any{
+			{
+				"name": "fake-stdio", "transport": "stdio",
+				"command": "node", "args": []string{abs},
+				"enabled": true, "tools_allowlist": allowlist,
+			},
+			{
+				"name": "locked-stdio", "transport": "stdio",
+				"command": "node", "args": []string{abs},
+				"enabled": false, "tools_allowlist": []string{"echo"},
+			},
+		},
 	}
 	cfgPath := filepath.Join(dir, "mcp.json")
 	data, _ := json.Marshal(mcpCfg)
@@ -156,6 +164,66 @@ func TestToolsCallAuth(t *testing.T) {
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != 401 {
 		t.Fatalf("无令牌应 401，得到 %d", rec.Code)
+	}
+}
+
+// TestListAgentToolsNoMcp 无 MCP 配置时 external 必须为 []（而非 JSON null）。
+func TestListAgentToolsNoMcp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LINKSEC_MCP_CONFIG", filepath.Join(dir, "no-such-mcp.json"))
+	t.Setenv("LINKSEC_DB", filepath.Join(dir, "test.db"))
+	t.Setenv("LINKSEC_SECRET", "test-secret")
+	t.Setenv("LINKSEC_INTERNAL_TOKEN", "test-internal-token")
+	s, err := New(config.FromEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	rec := internalReq(t, s, "GET", "/api/tools", nil)
+	if rec.Code != 200 {
+		t.Fatalf("GET /api/tools: %d %s", rec.Code, rec.Body.String())
+	}
+	raw := rec.Body.String()
+	var d struct {
+		Internal []map[string]any `json:"internal"`
+		External []map[string]any `json:"external"`
+		Total    int              `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Internal) != 7 || d.External == nil || len(d.External) != 0 || d.Total != 7 {
+		t.Fatalf("无配置清单异常: internal=%d external=%v total=%d", len(d.Internal), d.External, d.Total)
+	}
+	if strings.Contains(raw, `"external":null`) {
+		t.Fatalf("external 不得序列化为 null: %s", raw)
+	}
+}
+
+// TestToolsCallDisabledServer v4.3.0（M3）：未启用 server 的工具经名称解析回退到
+// Manager.Call 的确定性门控（enabled=false → gated + 原因入证据），工具名无偏移。
+func TestToolsCallDisabledServer(t *testing.T) {
+	s := newTestServer(t, []string{"echo"})
+	rec := internalReq(t, s, "POST", "/api/tools/call",
+		[]byte(`{"name":"mcp__locked-stdio__echo","args":{"text":"x"},"conversation_id":"conv-g"}`))
+	if rec.Code != 200 {
+		t.Fatalf("门控调用应 200（带 meta.gated）: %d %s", rec.Code, rec.Body.String())
+	}
+	var d struct {
+		Content string         `json:"content"`
+		Meta    mcpclient.Meta `json:"meta"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Meta.Gated || d.Meta.Server != "locked-stdio" || d.Meta.Tool != "echo" {
+		t.Fatalf("门控元数据异常: %+v", d.Meta)
+	}
+	if d.Meta.Tool == "_echo" || !strings.Contains(d.Meta.GateReason, "未启用") {
+		t.Fatalf("工具名解析或门控原因异常: %+v", d.Meta)
+	}
+	if !strings.Contains(d.Content, "门控拒绝") {
+		t.Fatalf("门控 content 应含拒绝原因: %s", d.Content)
 	}
 }
 
