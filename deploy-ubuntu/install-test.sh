@@ -35,7 +35,14 @@ fi
 echo "[2/8] 安装测试版到 $APP_DIR…"
 mkdir -p "$APP_DIR" "$WEB_DIR" "$DATA_DIR"
 rsync -a --delete --exclude data/ --exclude __pycache__/ "$SRC_DIR/backend/" "$APP_DIR/backend/"
-rsync -a --delete "$SRC_DIR/frontend/public/" "$WEB_DIR/"
+# v4.x：新前端为 web/（HeroUI v3 + Vite），优先部署构建产物 web/dist；
+# 若未构建则回退到旧单文件前端，保证安装脚本仍可用。
+if [[ -d "$SRC_DIR/web/dist" ]]; then
+  rsync -a --delete "$SRC_DIR/web/dist/" "$WEB_DIR/"
+else
+  echo "[提示] 未找到 web/dist，回退部署旧版 frontend/public。请先在仓库根目录执行 (cd web && npm ci && npm run build)。"
+  rsync -a --delete "$SRC_DIR/frontend/public/" "$WEB_DIR/"
+fi
 
 python3 -m venv "$APP_DIR/venv"
 "$APP_DIR/venv/bin/pip" install --upgrade pip

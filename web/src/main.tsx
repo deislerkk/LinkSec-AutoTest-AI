@@ -2,16 +2,16 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
-import App from "./App.tsx";
-import { Provider } from "./provider.tsx";
+import App from "./app/App";
+import { AppProviders } from "./app/providers";
 import "@/styles/globals.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <Provider>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <AppProviders>
         <App />
-      </Provider>
+      </AppProviders>
     </BrowserRouter>
   </React.StrictMode>,
 );

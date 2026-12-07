@@ -19,9 +19,12 @@ linksec/
 │   ├── ai_analyst.py       # Claude AI 分析模块
 │   ├── requirements.txt
 │   └── Dockerfile          # 基于 kalilinux/kali-rolling 镜像
+├── web/                    # 新前端（HeroUI React v3 + Vite + Tailwind v4）
+│   ├── src/                # 控制台页面、共享组件与状态层
+│   └── README.md
 ├── frontend/
-│   ├── public/index.html   # 全中文单页前端
-│   └── Dockerfile
+│   └── public/index.html   # 旧版单文件前端（遗留，仅回退用）
+└── docker/
 ├── docker/
 │   ├── nginx.conf          # Docker 部署配置
 │   └── nginx-local.conf    # Kali 本机直接部署配置
@@ -63,9 +66,13 @@ sudo python3 app.py
 # 或生产模式：
 sudo gunicorn --bind 0.0.0.0:5000 --workers 2 --threads 4 --timeout 600 app:app
 
-# 6. 部署前端
-sudo cp frontend/public/index.html /var/www/linksec/
-sudo cp docker/nginx-local.conf /etc/nginx/conf.d/linksec.conf
+# 6. 构建并部署前端（新前端 web/）
+cd linksec/web
+npm ci
+npm run build                       # 产物在 web/dist
+sudo mkdir -p /var/www/linksec
+sudo rsync -a --delete web/dist/ /var/www/linksec/
+sudo cp ../docker/nginx-local.conf /etc/nginx/conf.d/linksec.conf
 sudo nginx -s reload
 
 # 7. 访问平台

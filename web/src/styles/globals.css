@@ -1,4 +1,70 @@
 @import "tailwindcss";
 @import "@heroui/styles";
+@import "@fontsource-variable/inter";
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * LinkSec·AutoTest AI 控制台基础样式
+ * 设计契约：docs/DESIGN.md（HeroUI 默认主题）+ docs/Design Rules.md
+ * 规则：单一生效浅色主题、无渐变、无 emoji、密集但可读。
+ */
+
+:root {
+  --font-sans:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans SC", sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", monospace;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* 密集控制台的细滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-secondary, var(--border)) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--border-secondary, var(--border));
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+}
+
+/* 数字对齐：指标、时间戳、计数保持一致栅格 */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 技术值（CVE、主机、端口、路径）使用等宽字体 */
+.mono-value {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  letter-spacing: -0.01em;
+}

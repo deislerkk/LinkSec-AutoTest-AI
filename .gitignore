@@ -34,4 +34,6 @@ scripts/mcp_demo/fsroot/
 
 # Agent scratch (build caches, screenshots, specs)
 .scratch/
-web/dist/
+
+# Playwright CLI 运行产物
+.playwright-cli/

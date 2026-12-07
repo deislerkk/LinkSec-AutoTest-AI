@@ -1,5 +1,5 @@
 {
-  "name": "vite-template",
+  "name": "linksec-web",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -7,9 +7,11 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "lint": "eslint --fix",
-    "preview": "vite preview"
+    "preview": "vite preview --host 0.0.0.0 --port 7000"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@gravity-ui/icons": "^2.24.1",
     "@heroui/react": "3.2.8",
     "@heroui/styles": "3.2.8",
     "clsx": "2.1.1",
@@ -45,5 +47,6 @@
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.3.8"
-  }
+  },
+  "description": "LinkSec·AutoTest AI 控制台前端（HeroUI React v3 + Vite）"
 }
