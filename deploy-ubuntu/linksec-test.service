@@ -7,12 +7,11 @@ Wants=network-online.target
 Type=simple
 User=linksec-test
 Group=linksec-test
-WorkingDirectory=/opt/linksec-test/backend
-EnvironmentFile=-/etc/linksec-test.env
-Environment=FLASK_ENV=production
+WorkingDirectory=/var/lib/linksec-test
+Environment=LINKSEC_GO_ADDR=127.0.0.1:15000
 Environment=LINKSEC_DB=/var/lib/linksec-test/linksec-test.db
-# v3.12：登录 token 已改为无状态签名（itsdangerous），多 worker 不再会话分裂（KB-01 已修复）
-ExecStart=/opt/linksec-test/venv/bin/gunicorn --bind 127.0.0.1:15000 --workers 2 --threads 4 --timeout 600 app:app
+EnvironmentFile=-/etc/linksec-test.env
+ExecStart=/opt/linksec-test/linksec-go
 Restart=on-failure
 RestartSec=3
 

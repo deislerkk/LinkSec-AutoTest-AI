@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -30,9 +31,19 @@ const maxBodyBytes = 1 << 20
 // 未受治理路由交给内嵌的 ServeMux。这样路由与治理规则同源，
 // 「新增高危 handler 忘了套门控」不再可能。
 type Router struct {
-	gov    *Governor
-	mux    *http.ServeMux
-	routes []route
+	gov        *Governor
+	mux        *http.ServeMux
+	routes     []route
+	registered []RouteInfo
+}
+
+// RouteInfo 是路由表的只读视图：契约夹具与审计需要知道「服务到底承诺了
+// 哪些 method + path」，而 ServeMux 不提供枚举接口。它是纯数据，不含 handler。
+type RouteInfo struct {
+	Method   string `json:"method"`
+	Path     string `json:"path"`
+	Governed bool   `json:"governed"`
+	Action   string `json:"action,omitempty"`
 }
 
 type route struct {
@@ -50,11 +61,13 @@ func (g *Governor) Router() *Router {
 
 // HandleFunc 注册未受治理路由（走 AuthAuthorize + ServeMux）。
 func (r *Router) HandleFunc(pattern string, h http.HandlerFunc) {
+	r.registered = append(r.registered, routeInfo(pattern, false, ""))
 	r.mux.HandleFunc(pattern, h)
 }
 
 // Handle 注册未受治理的 http.Handler（静态资源等）。
 func (r *Router) Handle(pattern string, h http.Handler) {
+	r.registered = append(r.registered, routeInfo(pattern, false, ""))
 	r.mux.Handle(pattern, h)
 }
 
@@ -80,6 +93,30 @@ func (r *Router) Route(pattern, actionID string, h http.HandlerFunc) {
 		method: method, re: re, params: paramNames(path),
 		action: action, handler: h,
 	})
+	r.registered = append(r.registered, routeInfo(pattern, true, actionID))
+}
+
+// Routes 返回路由表快照（按 method + path 排序，输出稳定）。
+// 受治理路由带 Action ID；未受治理路由 Action 为空。
+func (r *Router) Routes() []RouteInfo {
+	out := append([]RouteInfo(nil), r.registered...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Method != out[j].Method {
+			return out[i].Method < out[j].Method
+		}
+		return out[i].Path < out[j].Path
+	})
+	return out
+}
+
+// routeInfo 把 "METHOD /path" 或 "/path" 模式解析成契约视图。
+// 静态资源只登记 path，没有 method 语义，method 留空。
+func routeInfo(pattern string, governed bool, action string) RouteInfo {
+	method, path := "", pattern
+	if i := strings.IndexByte(pattern, ' '); i > 0 {
+		method, path = pattern[:i], strings.TrimSpace(pattern[i+1:])
+	}
+	return RouteInfo{Method: method, Path: path, Governed: governed, Action: action}
 }
 
 // ServeHTTP 只服务未受治理路由（受治理路由在 Gate 中结束）。

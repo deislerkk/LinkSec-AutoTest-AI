@@ -7,7 +7,7 @@ import (
 )
 
 type Config struct {
-	Addr        string // 监听地址（默认 127.0.0.1:15001，测试版与 Python 版共存）
+	Addr        string // 监听地址（默认 127.0.0.1:15001）
 	PGDSN       string // LINKSEC_PG_DSN：存在则使用 Postgres 后端
 	DBPath      string // LINKSEC_DB：SQLite 文件路径（默认 ./data/linksec-go.db）
 	TokenSecret string // LINKSEC_SECRET：token 签名密钥
@@ -19,7 +19,7 @@ type Config struct {
 	LLMBaseURL  string
 	LLMThinking string
 	StaticDir   string // 前端静态目录（可选）
-	// v4.3.0（M2）：内部服务间调用令牌（Python 后端经 /api/tools* 转发 MCP 时使用）
+	// InternalToken 是内部服务间调用令牌（仅保留兼容，单一后端不再需要跨服务转发）
 	InternalToken string
 	// FlushMS 后台脏记录落盘间隔（毫秒）；0 表示关闭后台落盘（请求结束仍会 flush）。
 	FlushMS int

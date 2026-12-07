@@ -181,22 +181,22 @@ children.push(p("LinkSec·AutoTest AI 是一套自动化渗透测试平台，对
 children.push(p("平台在安全能力之外还提供项目、攻击链、C2 会话、WebShell 管理、知识库、技能包、任务管理、审计日志、机器人通知等辅助模块，面向授权红队与安全评估场景。"));
 children.push(h2("1.2　系统架构"));
 children.push(p("平台采用「前后端分离」架构："));
-children.push(bullet("后端：Go 单二进制（goserver/，v4.0.0），核心为扫描引擎（os/exec 真实调用 Kali 工具链）、无状态签名 token 的 RBAC、AI 编排与报告导出；数据层支持 SQLite（与旧版 linksec.db 同构直读）与 Postgres（LINKSEC_PG_DSN 自动切换）双后端。"));
-children.push(bullet("前端：全中文单页应用（public/index.html），由 Nginx 提供静态文件服务，并通过反向代理访问后端 API（与后端语言无关，v4.0 前端零改动）。"));
-children.push(bullet("兼容基线：Python 版后端（backend/）保留用于对照与过渡，与 Go 版 API 契约一致、可同机并存。"));
-children.push(p("端口约定：前端 80；Go 后端默认 127.0.0.1:15001（LINKSEC_GO_ADDR，测试版），替换 Python 版时将 Nginx 反代指向 15001 即可；Python 基线版后端为 5000/15000。进程以非 root 服务用户运行并授予 NET_RAW / NET_ADMIN 能力，保证 nmap SYN 扫描可用。"));
+children.push(bullet("后端：Go 单二进制（goserver/），核心为扫描引擎（os/exec 真实调用 Kali 工具链）、治理裁决、无状态签名 token 的 RBAC、AI 编排与报告导出；数据层支持 SQLite（与旧版 linksec.db 同构直读）与 Postgres（LINKSEC_PG_DSN 自动切换）双后端。"));
+children.push(bullet("前端：全中文单页应用（web/，HeroUI React v3 + Vite），构建产物由 Nginx 提供静态文件服务，并通过反向代理访问后端 API。"));
+children.push(bullet("API 契约：contract/ 保存路由清单与样例响应（由 Go 测试校验）；Python 基线实现已删除，不再有第二份领域规则。"));
+children.push(p("端口约定：前端 80；Go 后端默认 127.0.0.1:15001（LINKSEC_GO_ADDR），Docker 生产栈监听 5000，Ubuntu 测试栈监听 127.0.0.1:15000。进程以非 root 服务用户运行并授予 NET_RAW / NET_ADMIN 能力，保证 nmap SYN 扫描可用。"));
 children.push(h2("1.3　部署方式总览"));
 children.push(table(
   ["部署方式", "适用场景", "特点"],
   [
-    ["Go 单二进制部署（v4.0.0 推荐）", "生产与验收环境", "sudo bash deploy-go/install.sh 一键安装；无 venv/gunicorn；SQLite/Postgres 双后端"],
+    ["Go 单二进制部署（推荐）", "生产与验收环境", "sudo bash deploy-go/install.sh 一键安装；无 Python/venv；SQLite/Postgres 双后端"],
     ["Kali/Ubuntu 手工部署", "已有工具链环境、需自定义", "手工构建二进制 + systemd/Nginx 装配"],
-    ["Docker 容器化部署（Python 基线）", "兼容旧版与对照环境", "沿用 v3.x Docker 栈，作为过渡期对照基线"],
+    ["Docker 容器化部署（Go）", "快速试用与一致环境", "多阶段构建 Go 二进制 + Kali 工具链 + Nginx 前端"],
   ],
   [2800, 3200, 3000]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v4.3.0（后端·Go/Python，界面 v4.2.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.3.0（后端·Go 单一实现，界面 v4.2.0-UI1）。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -220,7 +220,7 @@ children.push(table(
   [
     ["Go 单二进制部署", "任意 Linux（Kali/Ubuntu/Debian）；构建期需 Go 1.23+，运行期零依赖（纯静态二进制）"],
     ["Kali/Ubuntu 手工部署", "同上 + Nginx + systemd"],
-    ["Docker 部署（Python 基线）", "Docker 20.x+、Docker Compose 2.x+（过渡期对照用）"],
+    ["Docker 部署（Go）", "Docker 20.x+、Docker Compose 2.x+（构建期需要拉取镜像）"],
   ],
   [2200, 6800]
 ));
@@ -255,28 +255,29 @@ children.push(...code([
 ]));
 children.push(h3("2.2.5　部署前端（Nginx 反代）"));
 children.push(...code([
+  "cd web && npm ci && npm run build && cd ..",
   "sudo mkdir -p /var/www/linksec",
-  "sudo cp frontend/public/index.html /var/www/linksec/",
+  "sudo rsync -a --delete web/dist/ /var/www/linksec/",
   "sudo cp docker/nginx-local.conf /etc/nginx/conf.d/linksec.conf",
   "# 将 proxy_pass 指向 127.0.0.1:15001（Go 后端）",
   "sudo nginx -s reload",
 ]));
 children.push(h3("2.2.6　访问平台"));
 children.push(...code(["# 浏览器打开", "http://localhost"]));
-children.push(note("替换 Python 版时：仅需将 Nginx proxy_pass 从 15000 改为 15001（或把 LINKSEC_GO_ADDR 改为 127.0.0.1:15000），前端与数据零改动。SQLite 模式下 Go 版可直接读取 Python 版 linksec.db。"));
+children.push(note("旧数据迁移：SQLite 模式下 Go 版可直接读取旧版 linksec.db；正常退出后会把记录压回兼容快照。Nginx proxy_pass 指向实际监听端口即可。"));
 
-children.push(h2("2.3　方式二：Docker 容器化部署（Python 基线，过渡期）"));
-children.push(note("v4.0.0 起推荐使用 Go 单二进制部署（2.2）。本节 Docker 栈对应 Python 基线版，用于过渡期对照与回退；两版 API 契约一致、可并存。"));
+children.push(h2("2.3　方式二：Docker 容器化部署（Go 单一后端）"));
+children.push(note("docker compose 同时构建 Go 后端镜像与 React 前端镜像；后端仍使用 network_mode: host 以支持内网扫描，SQLite 数据写入 linksec-data 卷。"));
 children.push(h3("2.3.1　复制环境变量"));
 children.push(...code([
   "cd linksec",
-  "cp .env.example .env   # 可选：填入 ANTHROPIC_API_KEY",
+  "cp .env.example .env   # 可选：填入 LLM_API_KEY",
 ]));
 children.push(h3("2.3.2　构建并启动"));
 children.push(...code([
   "sudo docker compose up -d --build",
 ]));
-children.push(p("首次构建约需 5–10 分钟（需拉取 kalilinux/kali-rolling 镜像并安装工具链）。构建过程中会尝试从 GitHub 下载 nuclei 最新二进制并更新模板；若网络受限会自动跳过，不影响启动。"));
+children.push(p("首次构建约需 5–10 分钟（需拉取 Kali 镜像并安装工具链）。构建过程中会尝试更新 nuclei 模板；若网络受限会自动跳过，不影响启动。"));
 children.push(h3("2.3.3　常用容器命令"));
 children.push(...code([
   "sudo docker compose logs -f backend   # 查看后端日志",
@@ -291,16 +292,16 @@ children.push(h2("2.4　环境变量说明（Go 后端）"));
 children.push(table(
   ["变量", "必填", "默认值", "说明"],
   [
-    ["LINKSEC_GO_ADDR", "否", "127.0.0.1:15001", "监听地址；替换 Python 版时改 127.0.0.1:15000"],
+    ["LINKSEC_GO_ADDR", "否", "127.0.0.1:15001", "监听地址（Docker 生产 0.0.0.0:5000；Ubuntu 测试 127.0.0.1:15000）"],
     ["LINKSEC_PG_DSN", "否", "（空）", "Postgres DSN；存在即启用 Postgres 后端，否则 SQLite"],
-    ["LINKSEC_DB", "否", "./data/linksec-go.db", "SQLite 文件路径（与 Python 版 linksec.db 同构互读）"],
+    ["LINKSEC_DB", "否", "./data/linksec-go.db", "SQLite 文件路径（可直读旧版 linksec.db）"],
     ["LINKSEC_SECRET", "否", "自动生成并持久化", "token 签名密钥"],
-    ["LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL / LLM_THINKING", "否", "（空）", "LLM 供应商配置（与 Python 版 v3.9+ 一致；未配置时 mock 分析）"],
+    ["LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL / LLM_THINKING", "否", "（空）", "LLM 供应商配置；未配置时 mock 分析"],
   ],
   [2800, 900, 2200, 3000]
 ));
 children.push(note("AI 引擎默认运行在「模拟模式」，无需联网即可演示。真实 LLM 供应商接入（openai_compatible/anthropic 协议）在后续迭代补齐。"));
-children.push(p("Python 基线版环境变量（过渡期）：ANTHROPIC_API_KEY、FLASK_ENV、LINKSEC_DB，见附录 A 附注。"));
+children.push(p("旧版 ANTHROPIC_API_KEY 仍可作为兼容回退；新部署建议直接使用 LLM_* 变量。"));
 
 children.push(h2("2.5　部署验证与验收清单"));
 children.push(table(
@@ -348,7 +349,7 @@ children.push(...code([
   "sudo tail -f /var/log/nginx/error.log",
   "sudo tail -f /var/log/nginx/access.log",
 ]));
-children.push(h3("3.2.3　Python 基线版（过渡期）"));
+children.push(h3("3.2.3　Docker 容器（Go 后端）"));
 children.push(...code([
   "sudo docker compose logs -f backend",
   "sudo docker compose logs -f frontend",
@@ -409,7 +410,7 @@ children.push(...code([
   "sudo systemctl stop linksec-go        # 停止",
   "sudo journalctl -u linksec-go -n 50   # 最近日志",
 ]));
-children.push(p("Python 基线版（过渡期）沿用 Docker 栈：sudo docker compose restart backend。"));
+children.push(p("Docker 部署：sudo docker compose restart backend。"));
 
 children.push(pageBreak());
 
@@ -421,7 +422,7 @@ children.push(bullet("并发扫描上限由 /api/settings 的 max_concurrent_sca
 children.push(bullet("扫描阶段超时由 timeout_seconds 控制（默认 600s），大网段/全端口可调 900–1200。"));
 children.push(bullet("生产数据层建议切换 Postgres（LINKSEC_PG_DSN）：多实例共享、关联查询能力与备份体系均优于 SQLite 单文件。"));
 children.push(h2("5.2　扫描引擎调优"));
-children.push(p("扫描引擎参数通过 PUT /api/settings 动态调整（Go/Python 版语义一致）："));
+children.push(p("扫描引擎参数通过 PUT /api/settings 动态调整："));
 children.push(table(
   ["参数", "默认值", "调优建议"],
   [
@@ -451,7 +452,7 @@ children.push(pageBreak());
 
 // ===== 附录 A：API 接口清单 =====
 children.push(h1("附录 A　API 接口清单"));
-children.push(p("后端基础地址：Go 版 http://<host>:15001（LINKSEC_GO_ADDR），经 Nginx 反代为 http://<host>/api/...；Python 基线版为 5000/15000。两版 API 契约一致。"));
+children.push(p("后端基础地址：http://<host>:15001（LINKSEC_GO_ADDR），经 Nginx 反代为 http://<host>/api/...。完整路由与样例响应见 contract/api-contract.json。"));
 children.push(table(
   ["方法", "路径", "说明"],
   [
@@ -518,7 +519,7 @@ children.push(pageBreak());
 
 // ===== 附录 C：v3.3 扩展功能 =====
 children.push(h1("附录 C　v3.3 扩展功能说明"));
-children.push(p("v3.3 在 v3.2.1 基础上补齐以下能力（代码位于 backend/ext_v3.py 及新增模块 storage/rbac/assets/approvals/bots.py）。未包含任何目标域名/网站拦截（如政府域名保护）功能。"));
+children.push(p("v3.3 在 v3.2.1 基础上补齐以下能力（当前实现位于 goserver/internal/{httpapi,rbac,scanner,state}）。未包含任何目标域名/网站拦截（如政府域名保护）功能。"));
 children.push(h2("C.1　新增功能总览"));
 children.push(table(
   ["模块", "说明", "关键接口"],
@@ -545,9 +546,9 @@ children.push(bullet("默认关闭；开启：PUT /api/settings 设置 {\"approv
 children.push(bullet("开启后，非 admin 角色执行高危操作返回 202 与 approval_id，操作挂起；admin 免审批直接执行。"));
 children.push(bullet("审批人批准后系统以审批人身份自动回放执行原请求，结果回写审批单；拒绝则操作不执行。全部决策写入审计日志。"));
 children.push(h2("C.4　SQLite 持久化"));
-children.push(bullet("路径由环境变量 LINKSEC_DB 指定，默认 backend/data/linksec.db。"));
-children.push(bullet("所有内存存储（扫描/漏洞/项目/攻击链/C2/WebShell/知识库/技能/任务/审计/通知/资产/用户/角色/审批单/机器人通道）每 10 秒自动快照，进程退出时兜底保存。"));
-children.push(bullet("Docker 部署建议为 backend 容器挂载持久卷保存 data/ 目录（docker-compose 中为 linksec-tmp 之外新增卷或目录映射）。"));
+children.push(bullet("路径由环境变量 LINKSEC_DB 指定，默认 ./data/linksec-go.db；运行期按记录粒度写穿（scan_logs 独立追加），不是整库快照。"));
+children.push(bullet("请求结束统一 flush 脏记录；扫描等后台路径由 LINKSEC_FLUSH_MS 定时落盘，正常关闭时把记录压回旧版 kv 快照。"));
+children.push(bullet("Docker 部署已为后端挂载 linksec-data 卷保存 /data；请勿把数据库放在容器临时层。"));
 children.push(note("新模块均在无 Kali 工具的环境可完整运行（审批、资产、RBAC、机器人、编排均为平台能力），不影响原扫描引擎的优雅降级逻辑。"));
 children.push(h2("C.5　迭代与版本标记约定"));
 children.push(p("每次迭代必须携带版本标记；纯 UI / 前端界面迭代使用特殊标记号区分，规则如下："));
@@ -618,7 +619,7 @@ children.push(...code([
   "./update.sh --force     # 强制重装当前版本",
   "./update.sh --rollback  # 回滚到上一次备份",
 ]));
-children.push(p("环境变量可覆盖：LINKSEC_UPDATE_URL（部署源地址，默认 https://134.175.131.134:8443）、LINKSEC_INSTALL_DIR（安装目录）。更新完成后按原部署方式重启（Go 版：sudo systemctl restart linksec-go；Python 基线：docker compose up -d --build 或重启 gunicorn/systemd）。"));
+children.push(p("环境变量可覆盖：LINKSEC_UPDATE_URL（部署源地址，默认 https://134.175.131.134:8443）、LINKSEC_INSTALL_DIR（安装目录）。更新完成后按原部署方式重启：systemd 执行 sudo systemctl restart linksec-go / linksec-test；Docker 执行 sudo docker compose up -d --build。"));
 children.push(h2("D.3　安全要点"));
 children.push(bullet("部署源与业务应用分离（独立端口/目录），互不影响。"));
 children.push(bullet("Nginx 仅开放 GET、禁止目录浏览、仅放行 latest.json / CHANGELOG.md / LinkSec_AutoTest_AI_*.zip 三类文件，其余路径一律拒绝；访问日志单独归档。"));
@@ -643,10 +644,10 @@ children.push(pageBreak());
 children.push(h1("附录 E　v3.4 变更说明"));
 children.push(h2("E.1　去特征化（源码清理）"));
 children.push(bullet("清除源码中全部外部参考特征：模块注释、路径名、流程名、图标与外部下载链接等，全库检索零残留。"));
-children.push(bullet("backend/Dockerfile 的 nuclei 安装改为 Kali 官方源（apt install nuclei），移除全部外部下载调用，构建不再依赖境外接口。"));
+children.push(bullet("goserver/Dockerfile 的 nuclei 安装使用 Kali 官方源（apt install nuclei），移除全部外部下载调用，构建不再依赖境外接口。"));
 children.push(bullet("部署源与客户端脚本同步清理外部品牌表述。"));
 children.push(h2("E.2　Token 用量统计（v3.4 新功能）"));
-children.push(p("按「单个任务」与「单次对话」维度记录输入/输出/总 Token 数（非全局汇总）。新增 backend/token_usage.py 台账模块。"));
+children.push(p("按「单个任务」与「单次对话」维度记录输入/输出/总 Token 数（非全局汇总）。台账由 Go 状态模块的 token_records 单元承载。"));
 children.push(table(
   ["范围", "记录时机"],
   [
@@ -762,7 +763,7 @@ children.push(table(
     ["H3", "命令执行边界", "统一危险命令拦截（rm/mkfs/dd/分区/关机等），终端与 WebShell 均生效"],
     ["M2", "CORS 全开", "默认关闭跨域，LINKSEC_CORS_ORIGINS 按需配置"],
     ["L2", "改密后旧 token 有效", "改密即吊销该用户全部 token"],
-    ["L1", "依赖版本旧", "flask 3.1.3 / flask-cors 6.0.1 / anthropic 0.40.0 / gunicorn 23.0.0"],
+    ["L1", "依赖版本旧（历史 Python 基线）", "flask 3.1.3 / flask-cors 6.0.1 / anthropic 0.40.0 / gunicorn 23.0.0（已随基线删除）"],
     ["M1", "无 TLS", "新增 docker/nginx-tls.conf（HTTPS + CSP/X-Frame-Options 安全头）"],
   ],
   [900, 3000, 5100]
@@ -788,7 +789,7 @@ children.push(table(
     ["SSRF：webhook 指向 127.0.0.1/169.254.169.254", "被拒绝"],
     ["前端 XSS：用户可控字段均已 esc 转义", "通过（83+70 处）"],
     ["改密后旧 token 失效", "通过"],
-    ["依赖升级后导入与启动", "通过（flask 3.1.3 / anthropic 0.40.0）"],
+    ["依赖升级后导入与启动（历史 Python 基线）", "通过（flask 3.1.3 / anthropic 0.40.0）；当前 Go 单二进制无此依赖"],
   ],
   [4400, 4600]
 ));
@@ -852,7 +853,7 @@ children.push(pageBreak());
 // ===== 附录 J：v3.9 多供应商与交付管线 =====
 children.push(h1("附录 J　v3.9 多供应商与交付管线"));
 children.push(h2("J.1　LLM 多供应商"));
-children.push(p("新增 backend/llm_providers.py 抽象层，统一 chat 与工具调用协议："));
+children.push(p("新增 LLM Provider 抽象层（当前实现位于 goserver/internal/httpapi/llm.go），统一 chat 与工具调用协议："));
 children.push(table(
   ["供应商", "配置", "默认 Base URL"],
   [
@@ -876,11 +877,11 @@ children.push(h2("J.3　make release 交付管线"));
 children.push(...code([
   "make release VERSION=v3.10.0        # 版本标记→打包→手册→提交→tag",
   "make release-push VERSION=v3.10.0   # 额外推送（触发 GitHub Actions Release）",
-  "make test                           # py_compile + pyflakes",
+  "make test                           # Go 测试 + API 契约（资源受限）",
   "make package VERSION=v3.10.0        # 仅打包 zip",
   "make docs                           # 仅生成部署手册 docx",
 ]));
-children.push(bullet("scripts/release.sh 自动更新 frontend/backend/README 版本标记、打包 zip（排除数据/环境文件）、生成手册、提交与打 tag。"));
+children.push(bullet("scripts/release.sh 自动更新 Go 健康检查/前端/README 版本标记、打包 zip（排除数据/环境文件）、生成手册、提交与打 tag。"));
 children.push(bullet("scripts/package.py 负责 zip 打包；scripts/generate_deploy_doc.js 为手册生成器（本手册即由其生成）。"));
 children.push(h2("J.4　Postgres 迁移设计"));
 children.push(p("docs/architecture/postgres-migration.md 给出存储后端抽象、双图数据模型 v2（资产图+探索图）、迁移步骤与兼容策略；计划 v4.0.0 实施，SQLite 单机路径保留。"));
@@ -909,21 +910,21 @@ children.push(table(
   [
     ["Markdown (.md)", "原文直出", "默认格式，附 Content-Disposition 文件名"],
     ["HTML (.html)", "轻量渲染", "适合浏览器内审阅/转发"],
-    ["Word (.docx)", "python-docx", "结构化标题/列表/加粗，适合正式提交"],
-    ["PDF (.pdf)", "reportlab（Python 版）/ freetype 图片式（Go 版 v4.0）", "Python 版 A4 版式；Go 版运行时发现系统 CJK 字体渲染，无系统依赖（建议装 fonts-noto-cjk）"],
+    ["Word (.docx)", "最小 OOXML", "结构化标题/列表/加粗，适合正式提交"],
+    ["PDF (.pdf)", "freetype 图片式", "运行时发现系统 CJK 字体渲染，无系统依赖（建议装 fonts-noto-cjk）"],
   ],
   [2000, 2400, 4600]
 ));
 children.push(bullet("接口（扫描级）：GET /api/ai/report/<scan_id>/preview 返回结构化内容块；GET /api/ai/report/<scan_id>/export?format=md|html|docx|pdf 下载指定格式（注：v3.10 早期文档曾误写为项目级 /api/projects/<pid>/report/*，实际以扫描级为准）。"));
 children.push(bullet("前端项目详情页提供「报告预览 / 下载」操作按钮，可一次生成全套四种格式。"));
-children.push(bullet("导出模块位于 backend/report_export.py，新增依赖 python-docx==1.1.2、reportlab==4.2.5。"));
+children.push(bullet("导出模块位于 goserver/internal/report/report.go，Word 使用最小 OOXML，PDF 使用 freetype 图片式渲染。"));
 children.push(h2("K.2　C2 / WebShell 功能收敛（新版本隐藏）"));
 children.push(bullet("默认关闭：c2_enabled=False、webshell_enabled=False，前端侧边栏不再展示对应入口，后端路由返回「功能已禁用」。"));
 children.push(bullet("系统设置页保留管理员开关（C2/WebShell 开关），确有业务需要时由管理员显式启用。"));
 children.push(bullet("v3.10 修复了 settings 默认值写入副本不生效的缺陷（默认值改为直接写入真实设置字典），开关状态持久化到 SQLite。"));
 children.push(h2("K.3　渗透测试工具自动巡检（一级目录）"));
 children.push(p("左侧导航新增「工具巡检」一级分组，与分析报告、系统等平级："));
-children.push(bullet("backend/tools_center.py 内置 13 种工具定义：nmap、masscan、nikto、hydra、enum4linux、whatweb、gobuster、smbclient、nuclei、subfinder、ffuf、sqlmap、curl。"));
+children.push(bullet("工具巡检内置 13 种工具定义：nmap、masscan、nikto、hydra、enum4linux、whatweb、gobuster、smbclient、nuclei、subfinder、ffuf、sqlmap、curl；与扫描阶段共用同一工具探针。"));
 children.push(bullet("GET /api/tools/status 巡检各工具安装状态（which 探测），汇总缺失清单并生成修复命令。"));
 children.push(bullet("POST /api/tools/install 以 root 身份自动安装缺失工具（apt/pip）；非 root 运行则返回手工安装命令。"));
 children.push(bullet("前端工具巡检页显示各工具健康度徽标与「一键修复」按钮，全部就绪时展示绿色状态。"));
@@ -946,7 +947,7 @@ children.push(pageBreak());
 // ===== 附录 L：智能体与角色管理（v3.11） =====
 children.push(h1("附录 L　智能体与角色管理（v3.11）"));
 children.push(h2("L.1　智能体管理（一级导航「智能体」）"));
-children.push(p("新增 backend/agents.py 智能体中心，内置四个命名智能体，每个智能体绑定职责、系统提示词、模型与工具白名单："));
+children.push(p("智能体中心（goserver/internal/httpapi/agents.go）内置四个命名智能体，每个智能体绑定职责、系统提示词、模型与工具白名单："));
 children.push(table(
   ["智能体", "职责", "默认工具白名单"],
   [
@@ -993,7 +994,7 @@ children.push(pageBreak());
 children.push(h1("附录 M　v3.12 知识库闭环修复"));
 children.push(p("v3.12.0 为「问题知识库闭环版」，一次性修复部署验证报告与代码核查确认的 5 项问题（KB-01/03/04/09/10），并完成 KB-08 文档补强。问题台账见仓库 docs/问题知识库.md。"));
 children.push(h2("M.1　KB-01：无状态签名 token（P0 会话分裂根治）"));
-children.push(bullet("登录 token 由 gunicorn 进程内存表改为 itsdangerous 签名令牌（Flask 自带依赖，无新增组件）。"));
+children.push(bullet("登录 token 使用 HMAC 签名令牌（进程内退出黑名单 + 改密指纹吊销），多实例无需共享会话表。"));
 children.push(bullet("签名密钥：环境变量 LINKSEC_SECRET 优先；未设置时首次启动生成并持久化到 SQLite（auth_secret 存储单元），多 worker / 多实例共享校验。"));
 children.push(bullet("改密吊销：token 内嵌密码版本指纹 pv=sha256(pwd_hash) 前 12 位，改密后旧 token 全部失效（保留 v3.7 语义）。"));
 children.push(bullet("注销：进程内黑名单（无状态令牌折衷，跨 worker 注销依赖 TTL=24h 与改密吊销）。"));
@@ -1039,7 +1040,7 @@ children.push(bullet("编排中心：POST /api/agents/orchestrate——选定参
 children.push(bullet("执行记录：GET /api/agents/runs——SQLite 持久化（保留最近 100 条）；前端「智能体列表 / 编排中心 / 执行记录」三页签。"));
 children.push(h2("N.4　demo PDF 真实生成"));
 children.push(bullet("演示 HTML 报告下载的 PDF 选项不再仅提示：内置离线最小 PDF 生成器（canvas 渲染中文 → 每页 JPEG → PDF 1.4 封装），点击即下载真实可打开的 PDF。"));
-children.push(bullet("产品后端 PDF 仍由 reportlab 生成（v3.10 起，HTTP 200 已实测），两者互不影响。"));
+children.push(bullet("当前产品后端 PDF 由 Go 报告模块生成（图片式 + 系统 CJK 字体），与旧版 Python 导出互不影响。"));
 children.push(h2("N.5　实测记录（2026-11-30）"));
 children.push(table(
   ["测试项", "结果"],
@@ -1058,7 +1059,7 @@ children.push(pageBreak());
 // ===== 附录 O：v3.14 源码审计与 HeroUI 升级 =====
 children.push(h1("附录 O　v3.14 源码审计与 HeroUI 升级"));
 children.push(h2("O.1　自然语言源码审计（移植 ocr-agent 编排模式）"));
-children.push(p("v3.14.0 将 ocr-agent（自然语言 → 扫描计划 → 异步审计 → Web 看板）的编排模式移植进平台后端 backend/code_audit.py："));
+children.push(p("v3.14.0 将 ocr-agent（自然语言 → 扫描计划 → 异步审计 → Web 看板）的编排模式移植进平台后端（当前实现 goserver/internal/httpapi/codeaudit.go）："));
 children.push(bullet("意图解析：仓库目录树（限深、跳过 .git/node_modules/vendor）+ 用户自然语言需求 → LLM 输出扫描计划 JSON（rationale / exclude / tasks[]）；复用平台 LLM Provider 配置（供应商/Key 与 AI 分析一致），无 Key 回退 mock 规划器，并对任务路径做存在性校验防 LLM 幻觉。"));
 children.push(bullet("执行引擎：优先调用 OpenCodeReview CLI（npm i -g @alibaba-group/open-code-review；ocr scan --repo --path --background --exclude --format json）；未安装时使用内置演示 findings 生成器（8 类漏洞模板按需求关键词映射），保证离线全流程可演示。"));
 children.push(bullet("作业模型：pending → planning → running → done/failed；日志流实时轮询；SQLite 持久化，重启时中断标记 interrupted。"));
@@ -1083,14 +1084,14 @@ children.push(pageBreak());
 
 // ===== 附录 P：v4.0 Go 后端 =====
 children.push(h1("附录 P　v4.0 Go 后端（Go 化 + Postgres 合并里程碑）"));
-children.push(p("v4.0.0 交付全新 Go 后端（goserver/，约 5,300 行），与 Python 版 API 契约完全对齐——前端零改动，双后端可在同一台服务器并存迁移。"));
+children.push(p("v4.0.0 交付 Go 后端（goserver/）；后续版本完成了双后端收敛，Python 实现已删除，仅保留 contract/ 路由与样例响应夹具。"));
 children.push(h2("P.1　部署方式（单二进制）"));
 children.push(bullet("安装：sudo bash deploy-go/install.sh（构建纯静态二进制 → systemd 服务 linksec-go.service，无 venv/gunicorn）。"));
-children.push(bullet("端口：默认 127.0.0.1:15001（LINKSEC_GO_ADDR），与 Python 版 15000 并存；切换时改为 15000 并同步 Nginx 反代即可。"));
+children.push(bullet("端口：默认 127.0.0.1:15001（LINKSEC_GO_ADDR）；需要沿用旧端口时改为 15000 并同步 Nginx 反代即可。"));
 children.push(bullet("配置：/etc/linksec-go.env——LINKSEC_PG_DSN（存在则 Postgres，否则 SQLite）、LINKSEC_DB、LINKSEC_SECRET、LLM_*。"));
 children.push(h2("P.2　存储双后端"));
 children.push(bullet("Postgres：pgx 驱动，表 kv(k text primary key, v jsonb)；生产推荐。"));
-children.push(bullet("SQLite：与 Python 版 linksec.db 同构（同一张 kv 表），可直接读取旧库——单机迁移零成本。"));
+children.push(bullet("SQLite：与旧版 linksec.db 同构（同一张 kv 表），可直接读取旧库——单机迁移零成本。"));
 children.push(h2("P.3　契约验收结果（2026-11-30 双后端对照实测）"));
 children.push(table(
   ["测试项", "结果"],
@@ -1106,10 +1107,10 @@ children.push(table(
   [4400, 4600]
 ));
 children.push(h2("P.4　已知差异备案"));
-children.push(bullet("收敛守卫顺序：终端/C2/WebShell 关闭时 Go 版直接 403；Python 版审批钩子先生成 202 审批单（函数内守卫后置）。Go 版语义更合理。"));
+children.push(bullet("收敛守卫顺序：终端/C2/WebShell 关闭时直接 403，不生成审批单。"));
 children.push(bullet("PDF 中文渲染：图片式 PDF，运行时发现系统 CJK 字体（Noto Sans CJK / 文泉驿，含 TTC 首字体提取）；建议部署机安装 fonts-noto-cjk。"));
 children.push(bullet("真实 LLM 供应商接入（openai_compatible/anthropic 协议）在后续迭代补齐，当前为 mock 分析。"));
-children.push(bullet("Python 版（backend/）保留为兼容与对照基线；待 Go 版经过完整验收后，按需停用。"));
+children.push(bullet("Python 基线已删除；旧路由由 contract/legacy-python-routes.json 保存，并由 Go 契约测试逐条校验覆盖。"));
 children.push(h2("P.5　结构速览"));
 children.push(...code([
   "goserver/",
@@ -1162,34 +1163,34 @@ children.push(table(
   [2400, 5600]
 ));
 children.push(h2("Q.4　API 与示例"));
-children.push(p("工具目录 / 调用 / 证据 API 由 RBAC 保护；Python 后端经内部令牌（请求头 X-LinkSec-Internal: <LINKSEC_INTERNAL_TOKEN>）调用："));
+children.push(p("工具目录 / 调用 / 证据 API 由 RBAC 保护，使用管理员或具备对应权限的 Bearer token 调用："));
 children.push(p("GET /api/tools —— 返回内部工具白名单 + 已启用外部 MCP 工具的 OpenAI function schema 合并清单。"));
 children.push(...code([
-  'curl http://127.0.0.1:15001/api/tools -H "X-LinkSec-Internal: <token>"',
+  'curl http://127.0.0.1:15001/api/tools -H "Authorization: Bearer <token>"',
   '# {"internal":[7 项],"external":[{"name":"mcp__fs__read_file",...}],"total":...}',
-  'curl "http://127.0.0.1:15001/api/tools/evidence?tool=nmap_scan&limit=20" -H "X-LinkSec-Internal: <token>"',
+  'curl "http://127.0.0.1:15001/api/tools/evidence?tool=nmap_scan&limit=20" -H "Authorization: Bearer <token>"',
   '# {"data":[{"name":"nmap_scan","source":"internal","gated":false,...}],"total":1}',
 ]));
 children.push(p("POST /api/tools/call —— 统一执行入口（name 为内部工具名或外部 mcp__ 函数名；内部 7 个工具不再返回 400）。响应含 content 与 meta（name/source/server/tool/args_summary/result_summary/elapsed_ms/gated/gate_reason）。"));
 children.push(...code([
   'curl -X POST http://127.0.0.1:15001/api/tools/call \\',
-  '  -H "X-LinkSec-Internal: <token>" -H "Content-Type: application/json" \\',
+  '  -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \\',
   '  -d \'{"name":"mcp__fs__read_file","args":{"path":"/srv/probe.txt"},"conversation_id":"conv-1"}\'',
   '# {"content":"...文件内容...","is_error":false,"meta":{"server":"fs","tool":"read_file",',
   '#   "args_summary":"{...}","result_summary":"...","elapsed_ms":7,"gated":false}}',
 ]));
-children.push(p("Python 版后端通过同一组 API 转发：智能体循环（_real_agent）动态追加外部工具 schema，mcp__* 调用统一经 Go 网关执行；被门控拒绝时，门控原因写入 agent 返回的 tool_calls 记录。"));
+children.push(p("所有工具调用——HTTP /api/tools/call、智能体运行与 /api/ai/agent——都经同一个调用器；被门控拒绝时，原因写入响应 meta 与独立工具证据。"));
 children.push(h2("Q.5　最小可复现示例（filesystem MCP）"));
-children.push(p("仓库内 scripts/mcp_demo/ 提供端到端演示：接入 filesystem MCP 服务器，智能体实际调用一次外部工具并输出证据记录（含 stub LLM，无需真实 API Key）。步骤："));
+children.push(p("仓库内 scripts/mcp_demo/ 提供端到端演示：接入 filesystem MCP 服务器，直接经 /api/tools/call 调用外部工具并查询证据记录（无需真实 API Key）。步骤："));
 children.push(bullet("安装依赖：npm install @modelcontextprotocol/server-filesystem（Node 22+）。"));
 children.push(bullet("配置 mcp.json：启用 fs 服务器并设置 tools_allowlist。"));
-children.push(bullet("启动 goserver（设置 LINKSEC_MCP_CONFIG / LINKSEC_INTERNAL_TOKEN）与 stub LLM。"));
-children.push(bullet("启动 Python 后端（LLM_BASE_URL 指向 stub），创建智能体任务，观察 tool_calls 与 /api/tools/evidence 的独立证据记录。"));
+children.push(bullet("启动 goserver（设置 LINKSEC_MCP_CONFIG），管理员登录。"));
+children.push(bullet("经 POST /api/tools/call 调用启用与禁用的外部工具，观察 /api/tools/evidence 的独立证据记录。"));
 children.push(h2("Q.6　已知限制"));
 children.push(bullet("并发：单个 MCP server 的会话串行复用（调用级互斥）；多 server 之间并行。"));
 children.push(bullet("stdio 传输：子进程由平台直接拉起，command 需在 PATH 中（Windows 下注意 npx/npm 脚本需用 cmd 包装或绝对路径）；子进程崩溃后下次调用自动重建会话。"));
 children.push(bullet("http 传输：仅 streamable HTTP（2025-06-18 协议）；服务端需支持 POST 会话流与 SSE。"));
-children.push(bullet("外部工具清单缓存 60s（Python 侧 TTL）；修改 mcp.json 需重启 goserver 生效。"));
+children.push(bullet("外部工具清单缓存 60s；修改 mcp.json 需重启 goserver 生效。"));
 children.push(bullet("构建依赖：MCP 客户端使用 modelcontextprotocol/go-sdk v1.4.0，构建需要 Go 1.24+（deploy-go/install.sh 已自动处理）。"));
 children.push(bullet("会话预算按 conversation_id 计数；conversation_id 为空时不计预算（仍受其余门控约束）。"));
 

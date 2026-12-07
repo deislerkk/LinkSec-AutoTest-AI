@@ -4,7 +4,7 @@
 LinkSec·AutoTest AI — 交付打包脚本（v3.9.0 make release 管线组件）
 用法：python3 scripts/package.py [版本号，如 v3.9.0]
 产物：LinkSec_AutoTest_AI_<版本>.zip（仓库根目录）
-排除：.git、运行时数据（backend/data、*.db、*.log）、环境文件（.env*）
+排除：.git、依赖与构建产物（node_modules/dist）、运行时数据（data/、*.db、*.log）、环境文件（.env*）
 """
 import os
 import sys
@@ -14,7 +14,7 @@ VERSION = sys.argv[1] if len(sys.argv) > 1 else 'dev'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, f'LinkSec_AutoTest_AI_{VERSION}.zip')
 
-EXCLUDE_DIRS = {'.git', '__pycache__', 'data', '.venv', 'venv', 'dist'}
+EXCLUDE_DIRS = {'.git', '__pycache__', 'data', '.venv', 'venv', 'dist', 'node_modules', '.scratch', '.playwright-cli'}
 EXCLUDE_FILES = {'.env', '.env.test'}
 
 

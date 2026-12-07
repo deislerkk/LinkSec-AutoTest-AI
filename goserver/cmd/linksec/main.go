@@ -1,5 +1,5 @@
-// LinkSec·AutoTest AI — Go 后端入口（v4.0.0 里程碑：Go 化 + Postgres）
-// 测试版默认 127.0.0.1:15001（LINKSEC_GO_ADDR），与 Python 版 15000 共存。
+// LinkSec·AutoTest AI — Go 后端入口（唯一执行后端）。
+// 默认监听 127.0.0.1:15001（LINKSEC_GO_ADDR）。
 package main
 
 import (

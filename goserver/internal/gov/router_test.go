@@ -160,3 +160,25 @@ func TestRouterGateFallsThroughAndRejectsAnonymous(t *testing.T) {
 		t.Fatalf("anonymous governed status = %d, want 401", w.Code)
 	}
 }
+
+func TestRouterRoutesExposeGovernedAndPlainRoutes(t *testing.T) {
+	f := newRouterFixture(
+		func() Policy { return Policy{} },
+		func(*http.Request) (Actor, bool) { return Actor{}, true },
+	)
+	f.router.HandleFunc("GET /api/health", func(http.ResponseWriter, *http.Request) {})
+	f.router.HandleFunc("GET /api/users/{username}", func(http.ResponseWriter, *http.Request) {})
+
+	routes := f.router.Routes()
+	if len(routes) != 3 {
+		t.Fatalf("routes = %+v, want 3", routes)
+	}
+	if routes[0].Method != "GET" || routes[0].Path != "/api/health" || routes[0].Governed {
+		t.Fatalf("first route = %+v", routes[0])
+	}
+	last := routes[len(routes)-1]
+	if last.Method != "POST" || last.Path != "/api/x/{id}/run" ||
+		!last.Governed || last.Action != "terminal.exec" {
+		t.Fatalf("governed route = %+v", last)
+	}
+}

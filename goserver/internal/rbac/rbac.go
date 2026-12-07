@@ -336,6 +336,43 @@ func (m *Manager) CreateUser(username, password, role, name string) (*model.User
 	return u, nil
 }
 
+// UpdateUser 更新用户可变字段（名称/角色/状态/密码）。
+// 只暴露指针参数：nil 表示「本次不改该字段」，避免把缺失字段当成清空。
+func (m *Manager) UpdateUser(username string, name, role, status, password *string) (*model.User, error) {
+	u := m.Users[username]
+	if u == nil {
+		return nil, fmt.Errorf("用户不存在")
+	}
+	if role != nil {
+		if _, ok := m.Roles[*role]; !ok {
+			return nil, fmt.Errorf("角色不存在")
+		}
+		u.Role = *role
+	}
+	if name != nil {
+		u.Name = *name
+	}
+	if status != nil {
+		if *status != "active" && *status != "disabled" {
+			return nil, fmt.Errorf("非法用户状态")
+		}
+		u.Status = *status
+	}
+	if password != nil && *password != "" {
+		if len(*password) < 8 {
+			return nil, fmt.Errorf("新密码至少 8 位")
+		}
+		h, err := HashPassword(*password)
+		if err != nil {
+			return nil, err
+		}
+		u.PwdHash = h
+		u.MustChangePwd = true
+	}
+	m.recordUser(u)
+	return u, nil
+}
+
 func (m *Manager) DeleteUser(username, by string) error {
 	if username == "admin" {
 		return fmt.Errorf("不能删除默认管理员")

@@ -1,17 +1,19 @@
-# Ubuntu 测试版部署（v3.8.0-beta.1）
+# Ubuntu 测试版部署（Go 单一后端）
 
-本测试版适配 Ubuntu 22.04/24.04，并与正式版 v3.7.0 同机共存：
+本测试版适配 Ubuntu 22.04/24.04，并与正式版同机共存：
 
 | 实例 | 前端 | 后端 | 数据/容器/服务 |
 |------|------|------|----------------|
-| 正式版 v3.7.0 | 80 | 5000 | `linksec-*` |
-| 测试版 v3.8.0-beta.1 | **18080** | **127.0.0.1:15000** | `linksec-test-*` / `linksec-test.service` |
+| 正式版 | 80 | 5000（Docker）/ 15001（deploy-go） | `linksec-*` / `linksec-go.service` |
+| 测试版 | **18080** | **127.0.0.1:15000** | `linksec-test-*` / `linksec-test.service` |
+
+后端是 Go 单二进制；Python 基线实现已删除，安装脚本不再创建 venv 或安装 gunicorn。
 
 ## 方式一：Docker Compose（推荐）
 
 ```bash
 cp .env.test.example .env.test
-# 按需填写 ANTHROPIC_API_KEY
+# 按需填写 LLM_API_KEY
 sudo docker compose -f docker-compose.test.yml --env-file .env.test up -d --build
 sudo docker compose -f docker-compose.test.yml ps
 curl http://127.0.0.1:18080/api/health
@@ -37,7 +39,7 @@ curl http://127.0.0.1:15000/api/health
 
 文件位置：
 
-- 应用：`/opt/linksec-test`
+- 应用与二进制：`/opt/linksec-test/linksec-go`
 - 前端：`/var/www/linksec-test`
 - 数据库：`/var/lib/linksec-test/linksec-test.db`
 - 环境变量：`/etc/linksec-test.env`
@@ -55,7 +57,7 @@ sudo systemctl stop linksec-test       # 不影响正式版
 ## 防冲突检查
 
 ```bash
-ss -lntp | grep -E ':(80|5000|18080|15000)\b'
+ss -lntp | grep -E ':(80|5000|15001|18080|15000)\b'
 docker ps --format 'table {{.Names}}\t{{.Ports}}'
 systemctl status linksec-test --no-pager
 ```

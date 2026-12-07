@@ -3,6 +3,7 @@
 - 状态：已接受
 - 日期：2026-12-06
 - 相关模块：`goserver/internal/gov`、`goserver/internal/httpapi`
+- 后续：ADR-0005 已删除 Python 基线；本文中「Python 版保留为契约对照」仅为历史记录。
 
 ## 背景
 

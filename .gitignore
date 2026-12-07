@@ -7,7 +7,8 @@ __pycache__/
 venv/
 
 # 运行时数据（SQLite 快照，勿提交）
-backend/data/
+goserver/data/
+data/
 *.db
 *.sqlite3
 

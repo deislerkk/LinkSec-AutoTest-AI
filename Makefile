@@ -3,17 +3,24 @@
 
 VERSION ?= dev
 
-.PHONY: help test test-go package release release-push docs
+# 测试资源阀门：包并行 / 测试并行 / Go 线程 / 堆上限 / 总时长。
+# 假执行器、内存存储与假 LLM 让测试不启动 nmap、hydra、node 或真实 LLM；
+# 这些限制是第二道保险，避免测试把机器拖死。
+TEST_ENV = GOMAXPROCS=2 GOMEMLIMIT=768MiB GOTOOLCHAIN=local
+TEST_FLAGS = -count=1 -timeout 120s -p 2 -parallel 2
+
+.PHONY: help test test-go contract package release release-push docs
 
 help: ## 显示可用命令
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-test: ## 后端语法/静态检查（py_compile + pyflakes）
-	cd backend && python3 -m py_compile *.py && echo "py_compile OK"
-	@if python3 -m pyflakes backend/*.py 2>/dev/null; then echo "pyflakes OK"; else echo "(pyflakes 未安装，跳过)"; fi
+test: test-go ## 后端测试（Go 单元 + API 契约，资源受限）
 
-test-go: ## Go 后端测试（120s 超时 + 2 包/2 测试并行/2 线程上限；假执行器/内存后端，不跑真实命令）
-	cd goserver && GOMAXPROCS=2 go test -count=1 -timeout 120s -p 2 -parallel 2 ./...
+test-go: ## Go 后端测试（120s 超时 + 2 包/2 测试并行/2 线程/768MiB 堆上限）
+	cd goserver && $(TEST_ENV) go test $(TEST_FLAGS) ./...
+
+contract: ## 重新生成 contract/api-contract.json（API 契约夹具）
+	cd goserver && $(TEST_ENV) go test $(TEST_FLAGS) -p 1 -parallel 1 ./internal/httpapi -run TestAPIContract -update-contract
 
 package: ## 打包部署包（VERSION=v3.9.0 make package）
 	python3 scripts/package.py $(VERSION)

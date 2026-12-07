@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# LinkSec·AutoTest AI v3.8.0-beta.1 — Ubuntu 22.04/24.04 原生测试版安装
-# 测试前端 18080 / 后端 127.0.0.1:15000，与正式版 80/5000 同机共存。
+# LinkSec·AutoTest AI — Ubuntu 22.04/24.04 原生测试版安装（Go 单一后端）
+# 测试前端 18080 / 后端 127.0.0.1:15000，与正式版同机共存。
 set -euo pipefail
 
 if [[ ${EUID} -ne 0 ]]; then
@@ -13,29 +13,54 @@ APP_DIR=/opt/linksec-test
 WEB_DIR=/var/www/linksec-test
 DATA_DIR=/var/lib/linksec-test
 SERVICE_USER=linksec-test
-# v3.12：service 描述文案版本占位符注入（KB-04），随 release.sh 同步更新
-VER="${VER:-v3.12.0}"
+VER="${VER:-v4.3.0}"
+
+GO_VER_MIN=1.24.4
+GO_TARBALL=go1.24.4.linux-amd64.tar.gz
+GO_TARBALL_SHA256=77e5da33bb72aeaef1ba4418b6fe511bc4d041873cbf82e5aa6318740df98717
 
 echo "[1/8] 安装 Ubuntu 基础依赖…"
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  python3 python3-venv python3-pip nginx rsync curl nmap masscan nikto hydra \
+  nginx rsync curl ca-certificates nmap masscan nikto hydra \
   whatweb gobuster smbclient dnsutils net-tools
 # 不同 Ubuntu 版本的软件包可用性不同，以下工具尽力安装；缺失时平台自动跳过对应阶段。
-for pkg in enum4linux nuclei; do
+for pkg in enum4linux nuclei fonts-noto-cjk; do
   apt-get install -y --no-install-recommends "$pkg" >/dev/null 2>&1 || \
     echo "[提示] Ubuntu 源中无 $pkg，已跳过（不影响其余功能）"
 done
+
+echo "[2/8] 检查 Go 工具链（构建需要 Go ≥ ${GO_VER_MIN}，运行期无需）…"
+need_go() {
+  command -v go >/dev/null 2>&1 || return 1
+  local have want
+  have=$(go version | awk '{print $3}' | sed 's/^go//')
+  want=$GO_VER_MIN
+  [ "$(printf '%s\n%s\n' "$have" "$want" | sort -V | head -1)" = "$want" ] || return 1
+}
+if ! need_go; then
+  echo "  当前 Go 不满足要求，下载官方 go${GO_VER_MIN} 工具链（SHA256 校验）…"
+  command -v curl >/dev/null 2>&1 || apt-get install -y -qq curl >/dev/null
+  command -v sha256sum >/dev/null 2>&1 || apt-get install -y -qq coreutils >/dev/null
+  cd /tmp
+  curl -fsSL -o "$GO_TARBALL" "https://dl.google.com/go/$GO_TARBALL"
+  echo "$GO_TARBALL_SHA256  $GO_TARBALL" | sha256sum -c - >/dev/null
+  rm -rf /opt/go && mkdir -p /opt/go
+  tar -C /opt/go --strip-components=1 -xzf "$GO_TARBALL"
+  export PATH=/opt/go/bin:$PATH
+  go version
+fi
 
 if ! id "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
 
 # 保留数据目录；应用代码覆盖更新
-echo "[2/8] 安装测试版到 $APP_DIR…"
+echo "[3/8] 构建 Go 后端到 $APP_DIR…"
 mkdir -p "$APP_DIR" "$WEB_DIR" "$DATA_DIR"
-rsync -a --delete --exclude data/ --exclude __pycache__/ "$SRC_DIR/backend/" "$APP_DIR/backend/"
-# v4.x：新前端为 web/（HeroUI v3 + Vite），优先部署构建产物 web/dist；
+cd "$SRC_DIR/goserver"
+GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "$APP_DIR/linksec-go" ./cmd/linksec
+# v4.x：前端为 web/（HeroUI v3 + Vite），优先部署构建产物 web/dist；
 # 若未构建则回退到旧单文件前端，保证安装脚本仍可用。
 if [[ -d "$SRC_DIR/web/dist" ]]; then
   rsync -a --delete "$SRC_DIR/web/dist/" "$WEB_DIR/"
@@ -44,20 +69,20 @@ else
   rsync -a --delete "$SRC_DIR/frontend/public/" "$WEB_DIR/"
 fi
 
-python3 -m venv "$APP_DIR/venv"
-"$APP_DIR/venv/bin/pip" install --upgrade pip
-"$APP_DIR/venv/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
-
 chown -R "$SERVICE_USER:$SERVICE_USER" "$APP_DIR" "$DATA_DIR"
 chmod -R a+rX "$WEB_DIR"
 
 # 独立测试环境变量；首次安装创建，后续不覆盖 API Key。
-echo "[3/8] 写入测试环境配置…"
+echo "[4/8] 写入测试环境配置…"
 if [[ ! -f /etc/linksec-test.env ]]; then
   cat >/etc/linksec-test.env <<'EOF'
-ANTHROPIC_API_KEY=
+# LinkSec 测试版环境配置
+LINKSEC_GO_ADDR=127.0.0.1:15000
+LINKSEC_DB=/var/lib/linksec-test/linksec-test.db
+# LINKSEC_SECRET=change-me
 LINKSEC_CORS_ORIGINS=
 LINKSEC_SSRF_ALLOW_PRIVATE=
+# LLM_PROVIDER/LLM_MODEL/LLM_API_KEY/LLM_BASE_URL/LLM_THINKING
 EOF
   chmod 600 /etc/linksec-test.env
 fi
@@ -67,14 +92,12 @@ chmod 0644 /etc/systemd/system/linksec-test.service
 install -m 0644 "$SRC_DIR/deploy-ubuntu/nginx-linksec-test.conf" /etc/nginx/sites-available/linksec-test.conf
 ln -sfn /etc/nginx/sites-available/linksec-test.conf /etc/nginx/sites-enabled/linksec-test.conf
 
-echo "[4/8] 校验 Nginx 配置…"
+echo "[5/8] 校验 Nginx 配置…"
 nginx -t
 
-echo "[5/8] 启动测试后端（15000）…"
+echo "[6/8] 启动测试后端（15000）与 Nginx（18080）…"
 systemctl daemon-reload
 systemctl enable --now linksec-test.service
-
-echo "[6/8] 重载 Nginx（18080）…"
 systemctl enable --now nginx
 systemctl reload nginx
 

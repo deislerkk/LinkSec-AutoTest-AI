@@ -154,8 +154,8 @@ p('项目卡片承载渗透测试的授权范围管理：项目名称、描述�
 bullet('报告预览（v3.10）：以内容块形式预览五段式报告结构（执行摘要/漏洞统计/关键发现/修复优先级/AI 分析）。', )
 bullet('多格式下载：Markdown、HTML、Word(.docx)、PDF 四种格式；demo 中 PDF 为离线真实生成'
   '（canvas 渲染中文 → 图片式 PDF），点击即可下载可打开的文件。', )
-bullet('产品后端对应：扫描级报告接口 /api/ai/report/<scan_id>/preview|export，docx 用 python-docx/最小 OOXML，'
-  'PDF 用 reportlab（Python 版）或 freetype 图片式（Go 版）。', )
+bullet('产品后端对应：扫描级报告接口 /api/ai/report/<scan_id>/preview|export，docx 用最小 OOXML，'
+  'PDF 用 freetype 图片式（Go 后端，系统 CJK 字体）。', )
 h2('4.3 扫描任务')
 p('扫描任务页展示目标、配置、进度、风险评分与各阶段状态。内置五种扫描配置：')
 table(['配置', '阶段', '适用场景'], [

@@ -22,6 +22,7 @@ func (s *Server) registerChains(r *gov.Router) {
 	r.HandleFunc("PUT /api/chains/{cid}", s.handleChainOps)
 	r.HandleFunc("DELETE /api/chains/{cid}", s.handleChainOps)
 	r.HandleFunc("POST /api/chains/auto-build", s.handleChainAutoBuild)
+	r.HandleFunc("POST /api/chains/{cid}/ai-analyze", s.handleChainAIAnalyze)
 	r.HandleFunc("GET /api/chains/{cid}/graph", s.handleChainGraph)
 	r.HandleFunc("POST /api/chains/{cid}/steps", s.handleChainSteps)
 	r.HandleFunc("PUT /api/chains/{cid}/steps/{idx}", s.handleChainStepPut)

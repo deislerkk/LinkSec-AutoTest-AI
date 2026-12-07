@@ -6,7 +6,7 @@
 #   ./scripts/release.sh v3.9.0 --push     # 额外推送 main 与 tag 到 origin
 #
 # 说明：
-#   · 自动更新 frontend/backend/README 中的版本标记
+#   · 自动更新 Go 健康检查、前端与 README 中的版本标记
 #   · 打包 LinkSec_AutoTest_AI_<版本>.zip（排除 .git/数据/环境文件）
 #   · 若本机有 node+docx 库，同步重生成部署手册 docx
 #   · 演示 demo 由迭代流程单独交付，不在本脚本范围内
@@ -32,29 +32,29 @@ dot = sys.argv[1]
 
 # 前端
 p = 'frontend/public/index.html'
-h = open(p, encoding='utf-8').read()
+h = open(p, encoding='utf-8', newline='').read()
 import re
 h = re.sub(r'<div class="logo-badge">v[^<]*</div>', f'<div class="logo-badge">v{dot}</div>', h, count=1)
 h = re.sub(r"\['版本','v[^']*'\]", f"['版本','v{dot}']", h, count=1)
-open(p, 'w', encoding='utf-8').write(h)
+open(p, 'w', encoding='utf-8', newline='').write(h)
 
-# 后端 health 版本
-p = 'backend/app.py'
-h = open(p, encoding='utf-8').read()
-h = re.sub(r"'version':'[^']*'", f"'version':'{dot}'", h, count=1)
-open(p, 'w', encoding='utf-8').write(h)
+# Go 后端 health 版本
+p = 'goserver/internal/httpapi/handlers.go'
+h = open(p, encoding='utf-8', newline='').read()
+h = re.sub(r'"version": "[^"]*"', f'"version": "{dot}"', h, count=1)
+open(p, 'w', encoding='utf-8', newline='').write(h)
 
 # README 当前版本行（仅替换行内内容，保留引用块前缀）
 p = 'README.md'
-h = open(p, encoding='utf-8').read()
-h = re.sub(r'当前版本.*?(?=\n)', f'当前版本**：`v{dot}`（后端） · `v{dot}`（界面） — 见 CHANGELOG', h, count=1)
-open(p, 'w', encoding='utf-8').write(h)
+h = open(p, encoding='utf-8', newline='').read()
+h = re.sub(r'当前版本.*?(?=\n)', f'当前版本**：`v{dot}`（Go 单一后端 + API 契约夹具） · `v{dot}`（界面） — 见 CHANGELOG', h, count=1)
+open(p, 'w', encoding='utf-8', newline='').write(h)
 
 # v3.12（KB-04）：Ubuntu 测试版安装脚本 VER 行同步（service 文案版本注入）
 p = 'deploy-ubuntu/install-test.sh'
-h = open(p, encoding='utf-8').read()
+h = open(p, encoding='utf-8', newline='').read()
 h = re.sub(r'VER="\$\{VER:-v[^"]*"', f'VER="${{VER:-v{dot}}}"', h, count=1)
-open(p, 'w', encoding='utf-8').write(h)
+open(p, 'w', encoding='utf-8', newline='').write(h)
 print(f'  版本标记已更新为 v{dot}')
 PY
 

@@ -1,5 +1,5 @@
-# LinkSec·AutoTest AI v3.8.0-beta.1 — Ubuntu Docker 测试栈
-# 与正式版 v3.7.0 同机共存：
+# LinkSec·AutoTest AI — Ubuntu Docker 测试栈
+# 与正式版同机共存：
 #   测试前端 http://<host>:18080
 #   测试后端 127.0.0.1:15000（经前端 /api 反代，不建议直接对公网开放）
 # 启动：docker compose -f docker-compose.test.yml --env-file .env.test up -d --build
@@ -8,7 +8,7 @@ name: linksec-test
 services:
   backend-test:
     build:
-      context: ./backend
+      context: ./goserver
       dockerfile: Dockerfile
     container_name: linksec-test-backend
     restart: unless-stopped
@@ -16,23 +16,16 @@ services:
       - NET_RAW
       - NET_ADMIN
     network_mode: host
-    command:
-      - gunicorn
-      - --bind
-      - 127.0.0.1:15000
-      - --workers
-      - "2"
-      - --threads
-      - "4"
-      - --timeout
-      - "600"
-      - app:app
     environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      FLASK_ENV: production
+      LINKSEC_GO_ADDR: 127.0.0.1:15000
       LINKSEC_DB: /data/linksec-test.db
       LINKSEC_CORS_ORIGINS: ${LINKSEC_TEST_CORS_ORIGINS:-}
       LINKSEC_SSRF_ALLOW_PRIVATE: ${LINKSEC_SSRF_ALLOW_PRIVATE:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_THINKING: ${LLM_THINKING:-}
     volumes:
       - /usr/share/wordlists:/usr/share/wordlists:ro
       - linksec-test-data:/data

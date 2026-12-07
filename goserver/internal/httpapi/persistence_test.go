@@ -99,6 +99,14 @@ func persistenceConfig(t *testing.T) *config.Config {
 	t.Setenv("LINKSEC_MCP_CONFIG", filepath.Join(t.TempDir(), "no-such-mcp.json"))
 	t.Setenv("LINKSEC_SECRET", "persistence-test-secret")
 	t.Setenv("LINKSEC_INTERNAL_TOKEN", "")
+	// 测试不连外部存储：环境里的 Postgres DSN / 数据库路径不能影响内存后端断言。
+	t.Setenv("LINKSEC_PG_DSN", "")
+	t.Setenv("LINKSEC_DB", "")
+	t.Setenv("LINKSEC_GO_ADDR", "")
+	// 测试绝不调用真实 LLM：环境里有 Key 也不能让 AI 相关路径联网。
+	t.Setenv("LLM_API_KEY", "")
+	t.Setenv("LLM_BASE_URL", "")
+	t.Setenv("LLM_PROVIDER", "")
 	cfg := config.FromEnv()
 	cfg.FlushMS = 0 // 测试显式调用 Flush，不跑后台定时器
 	return cfg

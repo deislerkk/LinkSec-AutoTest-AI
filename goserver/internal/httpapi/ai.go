@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 
 	"linksec/goserver/internal/gov"
@@ -43,28 +44,40 @@ func mockAnalyze(prompt string) string {
 	return b.String()
 }
 
+// analyzePrompt 是 AI 分析的唯一入口：无 LLM Key 时返回显式 mock，
+// 有 Key 时调用真实供应商；失败返回 error，不把空字符串当成功。
+func (s *Server) analyzePrompt(prompt string) (map[string]any, error) {
+	analysis := mockAnalyze(prompt)
+	usage := map[string]any{"prompt_tokens": 170, "completion_tokens": 199, "total_tokens": 369, "estimated": true}
+	model := "mock (配置 LLM_API_KEY 启用真实 AI)"
+	if cfg := s.llm(); cfg != nil && cfg.APIKey != "" {
+		if text, u := llmChat(cfg, aiSystemPrompt(), prompt, 1024); text != "" {
+			analysis, usage, model = text, u, cfg.Model
+		} else if u != nil && u["error"] != nil {
+			return nil, fmt.Errorf("%v", u["error"])
+		}
+	}
+	return map[string]any{"success": true, "analysis": analysis, "model": model, "usage": usage}, nil
+}
+
 func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
 	var d struct {
 		Prompt  string         `json:"prompt"`
 		Context map[string]any `json:"context"`
 	}
 	_ = readJSON(r, &d)
-	analysis := mockAnalyze(d.Prompt)
-	usage := map[string]any{"prompt_tokens": 170, "completion_tokens": 199, "total_tokens": 369, "estimated": true}
-	model := "mock (配置 LLM_API_KEY 启用真实 AI)"
-	// v4.2.0：真实 LLM 接入（openai_compatible；无 Key 回退 mock）
-	if cfg := s.llm(); cfg != nil && cfg.APIKey != "" {
-		if text, u := llmChat(cfg, aiSystemPrompt(), d.Prompt, 1024); text != "" {
-			analysis, usage, model = text, u, cfg.Model
-		} else if u != nil && u["error"] != nil {
-			writeJSON(w, 502, map[string]any{"error": fmt.Sprint(u["error"])})
-			return
-		}
+	if d.Prompt == "" {
+		writeJSON(w, 400, map[string]any{"error": "分析请求不能为空"})
+		return
 	}
-	s.recordToken("task", genID(), "AI 对话分析", model, intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "AI 分析")
-	writeJSON(w, 200, map[string]any{
-		"success": true, "analysis": analysis, "model": model, "usage": usage,
-	})
+	result, err := s.analyzePrompt(d.Prompt)
+	if err != nil {
+		writeJSON(w, 502, map[string]any{"error": err.Error()})
+		return
+	}
+	usage := result["usage"].(map[string]any)
+	s.recordToken("task", genID(), "AI 对话分析", fmt.Sprint(result["model"]), intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "AI 分析")
+	writeJSON(w, 200, result)
 }
 
 // genReport 生成扫描报告文本。
@@ -279,6 +292,9 @@ func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 	for _, e := range agg {
 		out = append(out, e)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		return fmt.Sprint(out[i].(map[string]any)["scope_id"]) < fmt.Sprint(out[j].(map[string]any)["scope_id"])
+	})
 	writeJSON(w, 200, out)
 }
 

@@ -1,13 +1,14 @@
-# LinkSec·AutoTest AI — Go 后端（v4.0.0）
+# LinkSec·AutoTest AI — Go 后端
 
-Go 化 + Postgres 合并里程碑的实现。与 Python 版 API 契约对齐（前端零改动），支持双后端并存迁移。
+唯一执行后端。Python 基线实现已删除；对外路由与样例响应保存在仓库根目录的
+`contract/`，由 `TestAPIContract` 防止漂移。
 
 ## 快速开始
 
 ```bash
 cd goserver
 go build -o linksec-go ./cmd/linksec
-LINKSEC_GO_ADDR=127.0.0.1:15001 ./linksec-go     # 测试版 15001，与 Python 版 15000 并存
+LINKSEC_GO_ADDR=127.0.0.1:15001 ./linksec-go
 ```
 
 生产部署：`sudo bash deploy-go/install.sh`（单二进制 + systemd，无 venv/gunicorn）。
@@ -16,12 +17,12 @@ LINKSEC_GO_ADDR=127.0.0.1:15001 ./linksec-go     # 测试版 15001，与 Python 
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
-| LINKSEC_GO_ADDR | 127.0.0.1:15001 | 监听地址（替换 Python 版时改 15000） |
+| LINKSEC_GO_ADDR | 127.0.0.1:15001 | 监听地址（Docker 生产为 0.0.0.0:5000，Ubuntu 测试为 127.0.0.1:15000） |
 | LINKSEC_PG_DSN | 空 | **存在则使用 Postgres**，否则 SQLite（`LINKSEC_DB` 路径） |
-| LINKSEC_DB | ./data/linksec-go.db | SQLite 文件；可导入 Python 版 linksec.db，正常关闭后写回兼容快照 |
+| LINKSEC_DB | ./data/linksec-go.db | SQLite 文件；可导入旧版 linksec.db，正常关闭后写回兼容快照 |
 | LINKSEC_SECRET | 自动生成并持久化 | token 签名密钥 |
 | LINKSEC_FLUSH_MS | 1000 | 后台脏记录落盘间隔（毫秒）；0 关闭后台落盘，请求结束仍会 flush |
-| LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL / LLM_THINKING | — | 与 Python 版 v3.9+ 一致 |
+| LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL / LLM_THINKING | — | LLM 供应商配置；未配置时 mock |
 
 ## 结构
 
@@ -38,7 +39,8 @@ goserver/
     ├── tools/            工具目录 + 调用器：schema 唯一来源、统一门控/预算/超时/截断/证据
     ├── mcpclient/        外部 MCP 传输适配器（实现 tools.Provider，不持有工具策略）
     ├── report/           报告导出（md/html/docx(最小 OOXML)/pdf(图片式+系统 CJK 字体)）
-    └── httpapi/          路由与状态装配（114 路由，与 Python 版契约对齐）
+    ├── contract/         契约夹具加载/比对（路由 + 样例响应）
+    └── httpapi/          路由与状态装配（136 条 API 路由）
 ```
 
 ## 持久化语义（记录粒度写穿）
@@ -50,7 +52,7 @@ goserver/
 
 SQLite/Postgres 的 `store.Backend` 只暴露 `Units / All / Put / Delete / Close`。
 旧版 `kv` 单元快照在启动时导入 `records` 表，正常关闭时压缩回 `kv` 快照，因此
-旧库可以直接启动，Go 进程干净退出后 Python 端仍能读到最新数据。
+旧库可以直接启动；旧读取方在 Go 进程干净退出后仍能读到最新快照。
 
 ## 工具目录与调用器
 
@@ -61,12 +63,20 @@ SQLite/Postgres 的 `store.Backend` 只暴露 `Units / All / Put / Delete / Clos
 `GET /api/tools` 列目录，`POST /api/tools/call` 调工具，`GET /api/tools/evidence`
 查证据；证据是独立的 `tool_evidence` 记录，不再写入攻击链。
 
-## 与 Python 版的已知差异（v4.0.0 备案）
+## API 契约与测试
 
-1. **收敛守卫顺序**：终端/C2/WebShell 关闭时 Go 版直接 403；Python 版审批钩子先生成 202 审批单（函数内守卫后置）。Go 版语义更合理（收敛功能不产生审批单）。
-2. **PDF 中文渲染**：Go 版为图片式 PDF，运行时发现系统 CJK 字体（Noto Sans CJK / 文泉驿等，含 TTC 首字体提取）；无字体时以 ASCII 占位渲染（仍为有效 PDF）。Kali/Ubuntu 部署安装 fonts-noto-cjk 即获完整中文。
-3. **mock AI**：Go 版 mock 分析为关键词式模板（对齐 Python mock 风格），真实 LLM 接入（openai_compatible/anthropic）在后续迭代补齐。
+`contract/` 保存两份数据：`legacy-python-routes.json`（删除前基线）与
+`api-contract.json`（当前路由 + 空状态样例响应）。`TestAPIContract` 用内存
+存储与假扫描引擎装配服务，断言旧路由全部被覆盖、当前路由与夹具一致、样例
+响应不漂移。
 
-## 验收（契约对照）
+```bash
+make test-go    # 只校验，资源受限（-p 2 -parallel 2 / GOMAXPROCS=2 / 768MiB / 120s）
+make contract   # 重新生成 api-contract.json
+```
 
-双后端同时启动（Python 15000 / Go 15001），31 项 GET + 10 项写操作契约对照全部一致；审批流、扫描 failed 语义、改密吊销、报告四格式导出（docx 合法 OOXML、pdf 经 pypdf 校验）均实测通过。
+## 其他说明
+
+1. **收敛守卫顺序**：终端/C2/WebShell 关闭时直接 403，不生成审批单。
+2. **PDF 中文渲染**：图片式 PDF，运行时发现系统 CJK 字体（Noto Sans CJK / 文泉驿等，含 TTC 首字体提取）；无字体时以 ASCII 占位渲染（仍为有效 PDF）。安装 fonts-noto-cjk 即获完整中文。
+3. **mock AI**：关键词式模板；配置 LLM_API_KEY 后走真实 openai_compatible / anthropic 供应商，失败返回 502 而不是静默回退。

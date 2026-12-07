@@ -1,11 +1,10 @@
-version: "3.9"
 
 services:
 
-  # ── 后端 API（基于 Kali Linux 镜像，内含所有扫描工具）──────────────────────
+  # ── 后端 API（唯一执行后端；基于 Kali Linux 镜像，内含所有扫描工具）──────
   backend:
     build:
-      context: ./backend
+      context: ./goserver
       dockerfile: Dockerfile
     container_name: linksec-backend
     restart: unless-stopped
@@ -15,25 +14,34 @@ services:
       - NET_ADMIN
     network_mode: host          # 使用宿主机网络，确保能扫描内网
     environment:
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - FLASK_ENV=production
+      - LINKSEC_GO_ADDR=0.0.0.0:5000
+      - LINKSEC_DB=/data/linksec.db
       - LINKSEC_CORS_ORIGINS=${LINKSEC_CORS_ORIGINS:-}
       - LINKSEC_SSRF_ALLOW_PRIVATE=${LINKSEC_SSRF_ALLOW_PRIVATE:-}
+      - LLM_PROVIDER=${LLM_PROVIDER:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-}
+      - LLM_THINKING=${LLM_THINKING:-}
     volumes:
       - /usr/share/wordlists:/usr/share/wordlists:ro   # 挂载宿主机字典
+      - linksec-data:/data                             # SQLite 数据库持久化
       - linksec-tmp:/tmp
 
   # ── 前端 Nginx ─────────────────────────────────────────────────────────────
   frontend:
     build:
-      context: ./frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: docker/Dockerfile.frontend
     container_name: linksec-frontend
     restart: unless-stopped
     ports:
       - "80:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - backend
 
 volumes:
+  linksec-data:
   linksec-tmp:

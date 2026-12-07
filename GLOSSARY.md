@@ -120,3 +120,23 @@
 : `store.Backend`：`Units` / `All` / `Put` / `Delete` / `Close`。SQLite 与
   Postgres 是同一接缝的两个适配器；旧版 `kv` 单元快照在打开时导入记录，
   正常关闭时压缩回去。
+
+## 后端收敛与契约
+
+**后端收敛（Backend Convergence）**
+: 同一套领域规则只有一个可执行实现。Python 基线实现已经删除；它的路由清单
+  与响应样例降级为契约夹具，不参与执行，也不构成第二份业务代码。
+
+**路由清单（Route Inventory）**
+: `gov.Router.Routes()` 返回的只读视图：method、path、是否受治理、动作 ID。
+  它来自正在装配的路由表，不是从源码或文档抄写的副本。
+
+**契约夹具（Contract Fixture）**
+: `contract/` 下的 `legacy-python-routes.json`（旧版路由清单）与
+  `api-contract.json`（当前 Go 路由表 + 空状态样例响应）。`internal/contract`
+  负责加载与比对；测试从真实 Server 读取路由和样例响应，因此夹具不会手写漂移。
+
+**契约闸门（Contract Gate）**
+: `TestAPIContract`：旧版每条 method + path 必须仍在 Go 路由表中；当前路由
+  （含治理动作）与夹具一致；每个样例的状态码、Content-Type 与响应体一致。
+  它用内存存储与假扫描引擎运行，不监听端口、不启动真实工具、不调用真实 LLM。

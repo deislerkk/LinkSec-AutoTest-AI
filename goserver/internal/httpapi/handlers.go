@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"time"
 
 	"linksec/goserver/internal/model"
@@ -81,6 +82,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	for _, u := range s.rbac.Users {
 		out = append(out, model.PublicUser(u))
 	}
+	sort.Slice(out, func(i, j int) bool { return fmt.Sprint(out[i]["username"]) < fmt.Sprint(out[j]["username"]) })
 	writeJSON(w, 200, out)
 }
 
@@ -104,6 +106,27 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, model.PublicUser(u))
 }
 
+func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
+	var d struct {
+		Name     *string `json:"name"`
+		Role     *string `json:"role"`
+		Status   *string `json:"status"`
+		Password *string `json:"password"`
+	}
+	if err := readJSON(r, &d); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "参数错误"})
+		return
+	}
+	username := pathValue(r, "username")
+	u, err := s.rbac.UpdateUser(username, d.Name, d.Role, d.Status, d.Password)
+	if err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	s.Audit("user_update", "更新用户 "+username)
+	writeJSON(w, 200, model.PublicUser(u))
+}
+
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	by := ""
 	if cu := rbac.CurrentUser(r); cu != nil {
@@ -122,6 +145,9 @@ func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 	for _, rl := range s.rbac.Roles {
 		out = append(out, rl)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		return fmt.Sprint(out[i].(*model.Role).ID) < fmt.Sprint(out[j].(*model.Role).ID)
+	})
 	writeJSON(w, 200, out)
 }
 
@@ -130,6 +156,7 @@ func (s *Server) handleRolesCatalog(w http.ResponseWriter, r *http.Request) {
 	for k, v := range rbac.PermCatalog {
 		items = append(items, map[string]string{"id": k, "name": v})
 	}
+	sort.Slice(items, func(i, j int) bool { return items[i]["id"] < items[j]["id"] })
 	writeJSON(w, 200, map[string]any{"items": items})
 }
 

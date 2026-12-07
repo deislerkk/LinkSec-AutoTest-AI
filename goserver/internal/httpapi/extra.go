@@ -153,6 +153,30 @@ func (s *Server) handleChainOps(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleChainAIAnalyze POST /api/chains/{cid}/ai-analyze：
+// 攻击链 AI 分析走与 /api/ai/analyze 相同的分析入口与 Token 台账。
+func (s *Server) handleChainAIAnalyze(w http.ResponseWriter, r *http.Request) {
+	cid := pathValue(r, "cid")
+	var c map[string]any
+	if !s.chains.Get(cid, &c) {
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		return
+	}
+	steps, _ := json.Marshal(c["steps"])
+	result, err := s.analyzePrompt("分析以下攻击链步骤，评估风险并给出改进建议：\n" + string(steps))
+	if err != nil {
+		writeJSON(w, 502, map[string]any{"error": err.Error()})
+		return
+	}
+	c["ai_analysis"] = result["analysis"]
+	s.chains.Put(cid, c)
+	usage := result["usage"].(map[string]any)
+	s.recordToken("task", cid, "攻击链分析 "+orStr(c["name"], ""), fmt.Sprint(result["model"]),
+		intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "攻击链 AI 分析")
+	s.Audit("chain_ai_analyze", "攻击链 "+cid+" AI 分析")
+	writeJSON(w, 200, result)
+}
+
 // handleChainGraph 攻击链图谱（nodes/edges 由 steps 派生）。
 func (s *Server) handleChainGraph(w http.ResponseWriter, r *http.Request) {
 	var c map[string]any

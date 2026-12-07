@@ -1,0 +1,1503 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-07T01:59:50-05:00",
+  "note": "Go 单一执行后端的 API 契约：路由表 + 空状态样例响应。由 make contract 生成。",
+  "routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/agents/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/assets/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bots/channels/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/chains/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/components/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/knowledge/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/projects/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/roles/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/skills/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/users/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/webshells/{param}",
+      "governed": true,
+      "action": "webshell.delete"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/report/{param}/export"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/report/{param}/preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/tokens"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/tokens/stats"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/tokens/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/approvals/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/export"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/stats"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bots/channels"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bots/types"
+    },
+    {
+      "method": "GET",
+      "path": "/api/c2/sessions",
+      "governed": true,
+      "action": "c2.session.list"
+    },
+    {
+      "method": "GET",
+      "path": "/api/c2/sessions/{param}/commands",
+      "governed": true,
+      "action": "c2.command.list"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chains"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chains/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chains/{param}/graph"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code-audit/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code-audit/jobs/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components/stats"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components/{param}/vulns"
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard"
+    },
+    {
+      "method": "GET",
+      "path": "/api/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/knowledge"
+    },
+    {
+      "method": "GET",
+      "path": "/api/knowledge/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/{param}/facts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/roles"
+    },
+    {
+      "method": "GET",
+      "path": "/api/roles/catalog"
+    },
+    {
+      "method": "GET",
+      "path": "/api/scans"
+    },
+    {
+      "method": "GET",
+      "path": "/api/scans/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/scans/{param}/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/storage/info"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tasks/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools/evidence"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools/install-cmd"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/users"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vulnerabilities"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vulnerabilities/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/webshells",
+      "governed": true,
+      "action": "webshell.list"
+    },
+    {
+      "method": "GET",
+      "path": "/api/webshells/{param}",
+      "governed": true,
+      "action": "webshell.read"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/orchestrate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{param}/run"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{param}/toggle"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/analyze"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/orchestrate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/report/{param}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/{param}/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/{param}/deny"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/merge"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/{param}/link-scan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/{param}/link-vuln"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/logout"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/password"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bots/channels"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bots/channels/{param}/test"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bots/send"
+    },
+    {
+      "method": "POST",
+      "path": "/api/c2/payload",
+      "governed": true,
+      "action": "c2.payload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/c2/sessions",
+      "governed": true,
+      "action": "c2.session.register"
+    },
+    {
+      "method": "POST",
+      "path": "/api/c2/sessions/{param}/command",
+      "governed": true,
+      "action": "c2.command"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains/auto-build"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains/{param}/ai-analyze"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains/{param}/steps"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code-audit/jobs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code-audit/plan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/components"
+    },
+    {
+      "method": "POST",
+      "path": "/api/components/extract"
+    },
+    {
+      "method": "POST",
+      "path": "/api/components/{param}/vulns"
+    },
+    {
+      "method": "POST",
+      "path": "/api/knowledge"
+    },
+    {
+      "method": "POST",
+      "path": "/api/knowledge/search"
+    },
+    {
+      "method": "POST",
+      "path": "/api/notifications/send"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects"
+    },
+    {
+      "method": "POST",
+      "path": "/api/roles"
+    },
+    {
+      "method": "POST",
+      "path": "/api/scans"
+    },
+    {
+      "method": "POST",
+      "path": "/api/scans/{param}/stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/{param}/execute",
+      "governed": true,
+      "action": "skill.exec"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tasks"
+    },
+    {
+      "method": "POST",
+      "path": "/api/terminal/exec",
+      "governed": true,
+      "action": "terminal.exec"
+    },
+    {
+      "method": "POST",
+      "path": "/api/terminal/stream",
+      "governed": true,
+      "action": "terminal.stream"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/call"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/install"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/repair-all"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users"
+    },
+    {
+      "method": "POST",
+      "path": "/api/vulnerabilities/{param}/status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/webshells",
+      "governed": true,
+      "action": "webshell.add"
+    },
+    {
+      "method": "POST",
+      "path": "/api/webshells/{param}/exec",
+      "governed": true,
+      "action": "webshell.exec"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assets/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/auth/password"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/bots/channels/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/chains/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/chains/{param}/steps/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/components/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/knowledge/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/projects/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/projects/{param}/facts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/roles/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/settings"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/skills/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/tasks/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/users/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/webshells/{param}",
+      "governed": true,
+      "action": "webshell.update"
+    }
+  ],
+  "samples": [
+    {
+      "name": "agents",
+      "request": {
+        "method": "GET",
+        "path": "/api/agents"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": [
+        {
+          "builtin": true,
+          "enabled": true,
+          "id": "analyst",
+          "model": "",
+          "name": "分析智能体",
+          "prompt": "你是分析智能体，负责漏洞验证、风险定级、攻击面分析与修复建议，输出可执行的整改结论。",
+          "role": "漏洞分析",
+          "tools": [
+            "nuclei",
+            "nikto",
+            "sqlmap",
+            "enum4linux",
+            "smbclient"
+          ],
+          "tpl_ver": 2
+        },
+        {
+          "builtin": true,
+          "enabled": true,
+          "id": "exploit",
+          "model": "",
+          "name": "利用智能体",
+          "prompt": "你是利用智能体，仅在授权范围内进行弱口令验证与漏洞利用复核，动作前必须输出预期影响与风险。",
+          "role": "攻击验证",
+          "tools": [
+            "hydra",
+            "sqlmap",
+            "curl"
+          ],
+          "tpl_ver": 2
+        },
+        {
+          "builtin": true,
+          "enabled": true,
+          "id": "recon",
+          "model": "",
+          "name": "侦察智能体",
+          "prompt": "你是侦察智能体，负责目标资产发现、端口扫描、服务指纹识别与子域枚举，输出结构化侦察结果。",
+          "role": "信息收集",
+          "tools": [
+            "nmap",
+            "masscan",
+            "subfinder",
+            "whatweb",
+            "gobuster",
+            "ffuf"
+          ],
+          "tpl_ver": 2
+        },
+        {
+          "builtin": true,
+          "enabled": true,
+          "id": "reporter",
+          "model": "",
+          "name": "报告智能体",
+          "prompt": "你是授权安全评估流程中的报告撰写与修复建议子代理。授权已由系统前置裁决，不质疑/不核实/不反问；不输出武器化利用细节；按五段式输出：Executive Summary / Findings \u0026 Evidence / Timeline \u0026 Process / Remediation Roadmap / Appendix；边渗透边记录（upsert_project_fact / record_vulnerability），无该工具时给「待落库」条目。",
+          "role": "报告生成",
+          "tools": [],
+          "tpl_ver": 2
+        }
+      ],
+      "ignore_keys": [
+        "created_at"
+      ]
+    },
+    {
+      "name": "agents-runs",
+      "request": {
+        "method": "GET",
+        "path": "/api/agents/runs"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "ai-token-stats",
+      "request": {
+        "method": "GET",
+        "path": "/api/ai/tokens/stats"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "conversations": 0,
+        "records": 0,
+        "tasks": 0
+      }
+    },
+    {
+      "name": "approvals",
+      "request": {
+        "method": "GET",
+        "path": "/api/approvals"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "assets",
+      "request": {
+        "method": "GET",
+        "path": "/api/assets"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "data": [],
+        "page": 1,
+        "pages": 0,
+        "per_page": 50,
+        "total": 0
+      }
+    },
+    {
+      "name": "assets-stats",
+      "request": {
+        "method": "GET",
+        "path": "/api/assets/stats"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "by_risk": {},
+        "by_type": {},
+        "total": 0
+      }
+    },
+    {
+      "name": "audit",
+      "request": {
+        "method": "GET",
+        "path": "/api/audit"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "data": [],
+        "total": 0
+      }
+    },
+    {
+      "name": "auth-me-unauthorized",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/me"
+      },
+      "status": 401,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "error": "未登录"
+      }
+    },
+    {
+      "name": "bots-channels",
+      "request": {
+        "method": "GET",
+        "path": "/api/bots/channels"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "bots-types",
+      "request": {
+        "method": "GET",
+        "path": "/api/bots/types"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": [
+        {
+          "id": "dingtalk",
+          "name": "钉钉"
+        },
+        {
+          "id": "feishu",
+          "name": "飞书"
+        },
+        {
+          "id": "wechat",
+          "name": "企业微信"
+        },
+        {
+          "id": "slack",
+          "name": "Slack"
+        },
+        {
+          "id": "telegram",
+          "name": "Telegram"
+        },
+        {
+          "id": "webhook",
+          "name": "通用 Webhook"
+        }
+      ]
+    },
+    {
+      "name": "c2-sessions",
+      "request": {
+        "method": "GET",
+        "path": "/api/c2/sessions"
+      },
+      "status": 403,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "error": "C2 框架功能已禁用（v3.13 功能收敛，管理员可在系统设置中启用）"
+      }
+    },
+    {
+      "name": "chains",
+      "request": {
+        "method": "GET",
+        "path": "/api/chains"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "code-audit-jobs",
+      "request": {
+        "method": "GET",
+        "path": "/api/code-audit/jobs"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "components",
+      "request": {
+        "method": "GET",
+        "path": "/api/components"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "components-stats",
+      "request": {
+        "method": "GET",
+        "path": "/api/components/stats"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "by_host": {},
+        "total": 0,
+        "with_vulns": 0
+      }
+    },
+    {
+      "name": "dashboard",
+      "request": {
+        "method": "GET",
+        "path": "/api/dashboard"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "by_severity": {
+          "critical": 0,
+          "high": 0,
+          "low": 0,
+          "medium": 0
+        },
+        "running_scans": 0,
+        "tools_available": 0,
+        "total_scans": 0,
+        "total_vulns": 0
+      }
+    },
+    {
+      "name": "health",
+      "request": {
+        "method": "GET",
+        "path": "/api/health"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "platform": "LinkSec·AutoTest AI (Go)",
+        "status": "online"
+      },
+      "ignore_keys": [
+        "timestamp",
+        "version"
+      ]
+    },
+    {
+      "name": "knowledge",
+      "request": {
+        "method": "GET",
+        "path": "/api/knowledge"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "login-failure",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "body": {
+          "password": "wrong-password",
+          "username": "nobody"
+        }
+      },
+      "status": 401,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "error": "用户名不存在或已禁用"
+      }
+    },
+    {
+      "name": "notifications",
+      "request": {
+        "method": "GET",
+        "path": "/api/notifications"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "projects",
+      "request": {
+        "method": "GET",
+        "path": "/api/projects"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "roles",
+      "request": {
+        "method": "GET",
+        "path": "/api/roles"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": [
+        {
+          "builtin": true,
+          "id": "admin",
+          "name": "管理员",
+          "perms": [
+            "*"
+          ]
+        },
+        {
+          "builtin": true,
+          "id": "operator",
+          "name": "操作员",
+          "perms": [
+            "scan:write",
+            "vuln:write",
+            "asset:write",
+            "chain:write",
+            "c2:write",
+            "webshell:write",
+            "terminal:write",
+            "knowledge:write",
+            "skill:write",
+            "task:write",
+            "bot:write",
+            "approval:write",
+            "report:write",
+            "project:write"
+          ]
+        },
+        {
+          "builtin": true,
+          "id": "viewer",
+          "name": "观察员",
+          "perms": []
+        }
+      ]
+    },
+    {
+      "name": "roles-catalog",
+      "request": {
+        "method": "GET",
+        "path": "/api/roles/catalog"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "items": [
+          {
+            "id": "agent:write",
+            "name": "智能体管理"
+          },
+          {
+            "id": "approval:write",
+            "name": "审批中心"
+          },
+          {
+            "id": "asset:write",
+            "name": "资产管理"
+          },
+          {
+            "id": "bot:write",
+            "name": "机器人/通知"
+          },
+          {
+            "id": "c2:write",
+            "name": "C2 框架"
+          },
+          {
+            "id": "chain:write",
+            "name": "攻击链"
+          },
+          {
+            "id": "knowledge:write",
+            "name": "知识库"
+          },
+          {
+            "id": "project:write",
+            "name": "项目管理"
+          },
+          {
+            "id": "report:write",
+            "name": "报告/AI 分析"
+          },
+          {
+            "id": "roles:write",
+            "name": "角色管理"
+          },
+          {
+            "id": "scan:write",
+            "name": "扫描任务"
+          },
+          {
+            "id": "settings:write",
+            "name": "系统设置"
+          },
+          {
+            "id": "skill:write",
+            "name": "技能包"
+          },
+          {
+            "id": "task:write",
+            "name": "任务管理"
+          },
+          {
+            "id": "terminal:write",
+            "name": "终端"
+          },
+          {
+            "id": "users:write",
+            "name": "用户管理"
+          },
+          {
+            "id": "vuln:write",
+            "name": "漏洞管理"
+          },
+          {
+            "id": "webshell:write",
+            "name": "WebShell"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scans",
+      "request": {
+        "method": "GET",
+        "path": "/api/scans"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "settings",
+      "request": {
+        "method": "GET",
+        "path": "/api/settings"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "ai_mode": "single",
+        "approval_admin_bypass": false,
+        "approval_mode": false,
+        "auth_enabled": false,
+        "c2_enabled": false,
+        "default_profile": "full_pentest",
+        "llm_api_key": "",
+        "llm_base_url": "",
+        "llm_model": "",
+        "llm_provider": "",
+        "max_concurrent_scans": 3,
+        "terminal_enabled": false,
+        "timeout_seconds": 600,
+        "webshell_enabled": false
+      }
+    },
+    {
+      "name": "skills",
+      "request": {
+        "method": "GET",
+        "path": "/api/skills"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "storage-info",
+      "request": {
+        "method": "GET",
+        "path": "/api/storage/info"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "backend": "SQLite",
+        "db_path": "./data/linksec-go.db",
+        "dirty": 0,
+        "units": 25
+      }
+    },
+    {
+      "name": "tasks",
+      "request": {
+        "method": "GET",
+        "path": "/api/tasks"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": []
+    },
+    {
+      "name": "tools",
+      "request": {
+        "method": "GET",
+        "path": "/api/tools"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "external": [],
+        "internal": [
+          {
+            "description": "对目标执行扫描（真实调用平台扫描引擎），返回主机与漏洞摘要",
+            "name": "nmap_scan",
+            "parameters": {
+              "properties": {
+                "profile": {
+                  "description": "扫描配置，默认 quick_recon",
+                  "enum": [
+                    "quick_recon",
+                    "full_pentest",
+                    "stealth",
+                    "web_app_audit"
+                  ],
+                  "type": "string"
+                },
+                "target": {
+                  "description": "目标 IP / CIDR / 域名",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target"
+              ],
+              "type": "object"
+            },
+            "source": "internal"
+          },
+          {
+            "description": "列出平台资产台账（域名/IP/端口/服务，含扫描覆盖与漏洞关联数）",
+            "name": "list_assets",
+            "parameters": {
+              "properties": {},
+              "type": "object"
+            },
+            "source": "internal"
+          },
+          {
+            "description": "读取指定扫描任务的详情（阶段状态、主机、漏洞、风险评分）",
+            "name": "get_scan",
+            "parameters": {
+              "properties": {
+                "scan_id": {
+                  "description": "扫描任务 ID",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scan_id"
+              ],
+              "type": "object"
+            },
+            "source": "internal"
+          },
+          {
+            "description": "为指定扫描任务生成渗透测试报告（scan_id 可为 latest）",
+            "name": "create_report",
+            "parameters": {
+              "properties": {
+                "scan_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scan_id"
+              ],
+              "type": "object"
+            },
+            "source": "internal"
+          },
+          {
+            "description": "把一条已确认的认知写入项目事实黑板（同 fact_key 覆盖更新）",
+            "name": "upsert_project_fact",
+            "parameters": {
+              "properties": {
+                "body": {
+                  "type": "string"
+                },
+                "category": {
+                  "enum": [
+                    "target",
+                    "auth",
+                    "infra",
+                    "business",
+                    "finding",
+                    "chain",
+                    "poc"
+                  ],
+                  "type": "string"
+                },
+                "fact_key": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fact_key",
+                "category",
+                "summary",
+                "body"
+              ],
+              "type": "object"
+            },
+            "source": "internal"
+          },
+          {
+            "description": "记录一条已复现验证的漏洞（含 POC/影响/修复建议）",
+            "name": "record_vulnerability",
+            "parameters": {
+              "properties": {
+                "impact": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "poc": {
+                  "type": "string"
+                },
+                "remediation": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": [
+                    "critical",
+                    "high",
+                    "medium",
+                    "low",
+                    "info"
+                  ],
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "severity",
+                "target",
+                "poc",
+                "impact",
+                "remediation"
+              ],
+              "type": "object"
+            },
+            "source": "internal"
+          },
+          {
+            "description": "读取项目事实黑板（跨会话沉淀的认知）",
+            "name": "get_facts",
+            "parameters": {
+              "properties": {
+                "category": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "source": "internal"
+          }
+        ],
+        "total": 7
+      }
+    },
+    {
+      "name": "tools-evidence",
+      "request": {
+        "method": "GET",
+        "path": "/api/tools/evidence"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "data": [],
+        "total": 0
+      }
+    },
+    {
+      "name": "tools-status",
+      "request": {
+        "method": "GET",
+        "path": "/api/tools/status"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "available": 0,
+        "missing": [
+          "curl",
+          "enum4linux",
+          "ffuf",
+          "gobuster",
+          "hydra",
+          "masscan",
+          "nikto",
+          "nmap",
+          "nuclei",
+          "smbclient",
+          "sqlmap",
+          "subfinder",
+          "whatweb"
+        ],
+        "tools": [
+          {
+            "available": false,
+            "desc": "HTTP 请求与基础探测",
+            "name": "curl",
+            "path": "",
+            "title": "Curl",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "SMB / NetBIOS 服务枚举",
+            "name": "enum4linux",
+            "path": "",
+            "title": "Enum4linux",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "Web 模糊测试与目录爆破",
+            "name": "ffuf",
+            "path": "",
+            "title": "FFuf",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "目录 / 子域名枚举",
+            "name": "gobuster",
+            "path": "",
+            "title": "Gobuster",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "多协议弱口令爆破（SSH/FTP/RDP…）",
+            "name": "hydra",
+            "path": "",
+            "title": "Hydra",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "大规模高速端口扫描（激进模式）",
+            "name": "masscan",
+            "path": "",
+            "title": "Masscan",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "Web 服务器漏洞扫描",
+            "name": "nikto",
+            "path": "",
+            "title": "Nikto",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "主机发现 / 端口扫描 / 服务识别 / NSE 漏洞脚本",
+            "name": "nmap",
+            "path": "",
+            "title": "Nmap",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "基于模板的漏洞扫描",
+            "name": "nuclei",
+            "path": "",
+            "title": "Nuclei",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "SMB 连接测试",
+            "name": "smbclient",
+            "path": "",
+            "title": "SMBClient",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "SQL 注入检测与利用",
+            "name": "sqlmap",
+            "path": "",
+            "title": "SQLMap",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "被动子域名枚举",
+            "name": "subfinder",
+            "path": "",
+            "title": "Subfinder",
+            "version": ""
+          },
+          {
+            "available": false,
+            "desc": "Web 应用指纹识别",
+            "name": "whatweb",
+            "path": "",
+            "title": "WhatWeb",
+            "version": ""
+          }
+        ],
+        "total": 13
+      }
+    },
+    {
+      "name": "users",
+      "request": {
+        "method": "GET",
+        "path": "/api/users"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": [
+        {
+          "id": "admin",
+          "must_change_password": true,
+          "name": "系统管理员",
+          "role": "admin",
+          "status": "active",
+          "username": "admin"
+        }
+      ],
+      "ignore_keys": [
+        "created_at",
+        "last_login"
+      ]
+    },
+    {
+      "name": "vulnerabilities",
+      "request": {
+        "method": "GET",
+        "path": "/api/vulnerabilities"
+      },
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "data": [],
+        "total": 0
+      }
+    },
+    {
+      "name": "webshells",
+      "request": {
+        "method": "GET",
+        "path": "/api/webshells"
+      },
+      "status": 403,
+      "content_type": "application/json; charset=utf-8",
+      "body": {
+        "error": "WebShell功能已禁用（v3.13 功能收敛，管理员可在系统设置中启用）"
+      }
+    }
+  ]
+}

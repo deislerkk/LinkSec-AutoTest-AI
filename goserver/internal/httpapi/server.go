@@ -37,6 +37,8 @@ type Server struct {
 	engine   *scanner.Engine
 	gov      *gov.Governor
 	runner   gov.Runner
+	routerMu sync.Mutex
+	router   *gov.Router // Handler() 装配的路由表，供契约/审计枚举（Routes）
 	settings model.Settings
 	mu       sync.Mutex // 保护 settings 聚合（单个持久化记录）
 	// approvalMu 串行化审批状态迁移（pending → executing → executed/failed）。
@@ -331,9 +333,12 @@ func (s *Server) Handler() http.Handler {
 	router.HandleFunc("POST /api/auth/login", s.handleLogin)
 	router.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	router.HandleFunc("POST /api/auth/password", s.handleChangePassword)
+	// Python 基线的 PUT /api/auth/password 保留为契约别名；新前端使用 POST。
+	router.HandleFunc("PUT /api/auth/password", s.handleChangePassword)
 
 	router.HandleFunc("GET /api/users", s.handleListUsers)
 	router.HandleFunc("POST /api/users", s.handleCreateUser)
+	router.HandleFunc("PUT /api/users/{username}", s.handleUpdateUser)
 	router.HandleFunc("DELETE /api/users/{username}", s.handleDeleteUser)
 
 	router.HandleFunc("GET /api/roles", s.handleListRoles)
@@ -394,19 +399,39 @@ func (s *Server) Handler() http.Handler {
 	h = s.internalAuth(h)
 	// 请求级落盘点在最外层：任何 handler 的变更都在响应结束后统一 flush。
 	h = s.flushAfter(h)
+	// 路由表在装配完成后才对外可见，Routes() 不会读到半成品。
+	s.routerMu.Lock()
+	s.router = router
+	s.routerMu.Unlock()
 	return h
 }
 
-// internalAuth 内部服务间认证（v4.3.0 M2）：
+// Routes 返回当前 HTTP 服务承诺的路由表（method + path + 治理动作）。
+// 契约夹具用它断言「删除 Python 基线后没有丢路由」；测试与审计不需要
+// 解析源码，也不需要启动监听端口。
+func (s *Server) Routes() []gov.RouteInfo {
+	s.routerMu.Lock()
+	router := s.router
+	s.routerMu.Unlock()
+	if router == nil {
+		s.Handler()
+		s.routerMu.Lock()
+		router = s.router
+		s.routerMu.Unlock()
+	}
+	return router.Routes()
+}
+
+// internalAuth 内部服务间认证（兼容保留）：
 // 配置了 LINKSEC_INTERNAL_TOKEN 时，携带 X-LinkSec-Internal 同值头的请求
-// 以内部服务身份（admin 权限）通过鉴权门，供 Python 后端转发外部 MCP 工具。
+// 以内部服务身份（admin 权限）通过鉴权门。单一后端不再依赖这条路径。
 func (s *Server) internalAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.InternalToken != "" &&
 			r.Header.Get("X-LinkSec-Internal") == s.cfg.InternalToken {
 			internalUser := &model.User{
 				ID: "internal-service", Username: "internal-service",
-				Name: "内部服务（Python 后端）", Role: "admin", Status: "active",
+				Name: "内部服务", Role: "admin", Status: "active",
 			}
 			next.ServeHTTP(w, rbac.WithUser(r, internalUser))
 			return

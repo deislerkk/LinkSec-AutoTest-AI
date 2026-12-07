@@ -19,6 +19,18 @@
 
 ## 迭代记录
 
+### 未发布（2026-12-07）· 后端收敛：Go 单一执行后端 + API 契约夹具
+
+- 变更范围：后端、部署、契约夹具、ADR、文档
+- 内容：
+  1. **删除 Python 执行后端**：`backend/` 整体移除。扫描、治理、攻击链、资产台账、工具目录、RBAC、报告与持久化只保留 Go 实现；同一套领域规则不再有两份代码。
+  2. **API 契约夹具**：新增 `contract/legacy-python-routes.json`（删除前 132 条 method + path）与 `contract/api-contract.json`（Go 路由 + 治理动作 + 34 条空状态样例响应）。`internal/contract` 只负责加载/比对，不含业务实现。
+  3. **契约闸门**：`TestAPIContract` 从真实 `Server.Routes()` 与 handler 读取实际值，断言旧路由全覆盖、路由/治理动作不漂移、样例响应状态码/Content-Type/响应体一致；使用内存存储与假扫描引擎，不监听端口、不启动真实工具、不调用真实 LLM。
+  4. **补齐删除前的三条路由**：`POST /api/chains/{cid}/ai-analyze`、`PUT /api/auth/password`、`PUT /api/users/{username}`；`rbac.UpdateUser` 统一名称/角色/状态/密码校验。
+  5. **确定性输出**：用户、角色、权限目录、工具巡检列表排序后输出，避免契约样例因 map 遍历顺序抖动。
+  6. **部署收敛**：Docker 改为多阶段构建 Go 二进制 + Kali 工具链；Ubuntu 测试版安装脚本构建 Go 单二进制；`make test` 改为 Go 测试并加 `GOMAXPROCS=2`、`GOMEMLIMIT=768MiB`、`-p 2 -parallel 2`、120s 超时；`make contract` 重新生成夹具。
+  7. **文档**：新增 ADR-0005；GLOSSARY 增加后端收敛/路由清单/契约夹具/契约闸门；README、PRODUCT、NOTICE、goserver README、部署手册生成器同步为 Go 单一后端。
+
 ### v4.3.0（2026-12-01）· 完整迭代 🚀（MCP 客户端：外部工具接入智能体工具体系）
 
 - 变更范围：后端（Go + Python）+ 部署手册 + 文档

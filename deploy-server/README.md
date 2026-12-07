@@ -60,7 +60,7 @@ curl -sk https://134.175.131.134:8443/latest.json
 
 更新完成后按原部署方式重启：
 - Docker：`cd <安装目录> && sudo docker compose up -d --build`
-- Kali 直接部署：重启 gunicorn/systemd 服务
+- Kali/Ubuntu 直接部署：重启 linksec-go / linksec-test systemd 服务
 
 ## 三、安全建议
 

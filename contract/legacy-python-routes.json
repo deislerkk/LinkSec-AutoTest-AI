@@ -1,0 +1,534 @@
+{
+  "version": 1,
+  "note": "Python 基线的路由清单（已删除实现）。删除双后端后，Go 路由表必须覆盖这里的每个 method + path；样例响应见 api-contract.json。",
+  "routes": [
+    {
+      "method": "DELETE",
+      "path": "/api/agents/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/assets/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/bots/channels/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/chains/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/components/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/knowledge/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/projects/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/roles/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/skills/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/users/{param}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/webshells/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents"
+    },
+    {
+      "method": "GET",
+      "path": "/api/agents/runs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/report/{param}/export"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/report/{param}/preview"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/tokens"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/tokens/stats"
+    },
+    {
+      "method": "GET",
+      "path": "/api/ai/tokens/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/approvals"
+    },
+    {
+      "method": "GET",
+      "path": "/api/approvals/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/export"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/stats"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/audit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bots/channels"
+    },
+    {
+      "method": "GET",
+      "path": "/api/bots/types"
+    },
+    {
+      "method": "GET",
+      "path": "/api/c2/sessions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/c2/sessions/{param}/commands"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chains"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chains/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/chains/{param}/graph"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code-audit/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/code-audit/jobs/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components/stats"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/components/{param}/vulns"
+    },
+    {
+      "method": "GET",
+      "path": "/api/dashboard"
+    },
+    {
+      "method": "GET",
+      "path": "/api/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/knowledge"
+    },
+    {
+      "method": "GET",
+      "path": "/api/knowledge/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/notifications"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/{param}/facts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/roles"
+    },
+    {
+      "method": "GET",
+      "path": "/api/roles/catalog"
+    },
+    {
+      "method": "GET",
+      "path": "/api/scans"
+    },
+    {
+      "method": "GET",
+      "path": "/api/scans/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/scans/{param}/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills"
+    },
+    {
+      "method": "GET",
+      "path": "/api/skills/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/storage/info"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tasks/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools/install-cmd"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tools/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/users"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vulnerabilities"
+    },
+    {
+      "method": "GET",
+      "path": "/api/vulnerabilities/{param}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/webshells"
+    },
+    {
+      "method": "GET",
+      "path": "/api/webshells/{param}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/orchestrate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{param}/run"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agents/{param}/toggle"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/agent"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/analyze"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/orchestrate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/ai/report/{param}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/{param}/approve"
+    },
+    {
+      "method": "POST",
+      "path": "/api/approvals/{param}/deny"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/import"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/merge"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/{param}/link-scan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/assets/{param}/link-vuln"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/login"
+    },
+    {
+      "method": "POST",
+      "path": "/api/auth/logout"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bots/channels"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bots/channels/{param}/test"
+    },
+    {
+      "method": "POST",
+      "path": "/api/bots/send"
+    },
+    {
+      "method": "POST",
+      "path": "/api/c2/payload"
+    },
+    {
+      "method": "POST",
+      "path": "/api/c2/sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/c2/sessions/{param}/command"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains/auto-build"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains/{param}/ai-analyze"
+    },
+    {
+      "method": "POST",
+      "path": "/api/chains/{param}/steps"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code-audit/jobs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/code-audit/plan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/components"
+    },
+    {
+      "method": "POST",
+      "path": "/api/components/extract"
+    },
+    {
+      "method": "POST",
+      "path": "/api/components/{param}/vulns"
+    },
+    {
+      "method": "POST",
+      "path": "/api/knowledge"
+    },
+    {
+      "method": "POST",
+      "path": "/api/knowledge/search"
+    },
+    {
+      "method": "POST",
+      "path": "/api/notifications/send"
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects"
+    },
+    {
+      "method": "POST",
+      "path": "/api/roles"
+    },
+    {
+      "method": "POST",
+      "path": "/api/scans"
+    },
+    {
+      "method": "POST",
+      "path": "/api/scans/{param}/stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills"
+    },
+    {
+      "method": "POST",
+      "path": "/api/skills/{param}/execute"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tasks"
+    },
+    {
+      "method": "POST",
+      "path": "/api/terminal/exec"
+    },
+    {
+      "method": "POST",
+      "path": "/api/terminal/stream"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/check"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/install"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tools/repair-all"
+    },
+    {
+      "method": "POST",
+      "path": "/api/users"
+    },
+    {
+      "method": "POST",
+      "path": "/api/vulnerabilities/{param}/status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/webshells"
+    },
+    {
+      "method": "POST",
+      "path": "/api/webshells/{param}/exec"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/agents/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/assets/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/auth/password"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/bots/channels/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/chains/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/chains/{param}/steps/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/components/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/knowledge/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/projects/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/projects/{param}/facts"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/roles/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/settings"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/skills/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/tasks/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/users/{param}"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/webshells/{param}"
+    }
+  ]
+}

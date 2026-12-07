@@ -27,10 +27,10 @@ LinkSec·AutoTest AI 是一套自托管、全中文的自动化渗透测试平�
 
 ## Operating Context
 
-- **部署**：Kali Linux 或 Ubuntu 物理机/虚拟机；Nginx 托管前端并反代后端。Go 单二进制为当前推荐后端，Python/Flask 基线保留用于契约对照与回滚，Docker 组合用于过渡。nmap SYN 扫描需要 root 或 `CAP_NET_RAW` / `CAP_NET_ADMIN`。
+- **部署**：Kali Linux 或 Ubuntu 物理机/虚拟机；Nginx 托管前端并反代后端。Go 单二进制是唯一执行后端；`contract/` 只保存路由清单与样例响应作为契约夹具，Docker 组合用于一致环境部署。nmap SYN 扫描需要 root 或 `CAP_NET_RAW` / `CAP_NET_ADMIN`。
 - **外部工具链**：nmap、masscan、nikto、whatweb、gobuster、nuclei、enum4linux、hydra、smbclient、curl 由宿主安装；平台启动时探测可用性，缺失工具对应阶段自动跳过，并在任务中记录 `skipped_stages` / `warnings`。
-- **数据**：默认 SQLite（可与 Python 版 `linksec.db` 同构直读）；设置 `LINKSEC_PG_DSN` 后切换 Postgres；重启时运行中任务标记 `interrupted` 并留审计。
-- **AI**：支持 Anthropic 与 OpenAI 兼容供应商（GLM / Z.ai / DeepSeek / Kimi / 通义千问 / OpenAI / 自定义 Base URL）；无 Key 时进入 mock 演示模式。注意：当前 Python mock agent 仍会真实调用 `list_assets` / `nmap_scan`（默认目标 127.0.0.1），授权/范围门控尚未覆盖该路径。
+- **数据**：默认 SQLite（可直读旧版 `linksec.db`）；设置 `LINKSEC_PG_DSN` 后切换 Postgres；重启时运行中任务标记 `interrupted` 并留审计。
+- **AI**：支持 Anthropic 与 OpenAI 兼容供应商（GLM / Z.ai / DeepSeek / Kimi / 通义千问 / OpenAI / 自定义 Base URL）；无 Key 时进入 mock 演示模式。智能体工具调用经同一 `tools.Invoker`，白名单、预算、超时、截断与证据由调用器统一施加。
 - **治理**：登录保护默认开启；人机协同审批默认关闭，开启后 C2/WebShell/终端等高风险动作需管理员审批并留痕；C2/WebShell/终端入口默认收敛隐藏。
 - **通知**：企业微信、钉钉、飞书、Slack、Telegram、QQ、通用 Webhook；默认拒绝私网/回环 webhook，自建内网场景需显式放开。
 - **交付**：版本按 `vX.Y.Z`（完整迭代）或 `vX.Y.Z-UI<n>`（纯 UI 迭代）标记；同步更新 CHANGELOG、README 版本行，生成部署手册 docx、zip 交付包与单文件离线演示 HTML。
@@ -42,7 +42,7 @@ LinkSec·AutoTest AI 是一套自托管、全中文的自动化渗透测试平�
 
 - **扫描与发现**：5 种扫描配置（快速侦察 / 全面渗透 / 激进模式 / 隐匿模式 / Web 应用审计）、8 个阶段类型（discovery、port_scan、service_enum、web_scan、vuln_scan、brute_force、ai_analysis、report）、SSE 实时日志、停止任务。
 - **资产与组件**：域名/IP/端口/服务/软件组件台账，去重合并、CSV/JSON 导入导出、扫描覆盖与漏洞关联。
-- **漏洞与攻击链**：严重度与状态流转（detected→confirmed→exploited→remediated）、攻击链 DAG（nodes/edges/步骤回放）、扫描后基于真实工具执行记录自动建链；两个后端都以“无工具执行即拒绝建链”作为防幻觉门控。
+- **漏洞与攻击链**：严重度与状态流转（detected→confirmed→exploited→remediated）、攻击链 DAG（nodes/edges/步骤回放）、扫描后基于真实工具执行记录自动建链；以“无工具执行即拒绝建链”作为防幻觉门控。
 - **AI 与智能体**：AI 分析、报告生成、single/deep/plan-execute/supervisor 四种编排模式、智能体 CRUD 与工具白名单运行、按任务/对话的 Token 计量；MCP 外部工具经 Go 网关接入，与内部工具共用同一个工具目录与调用器：enabled 开关、工具白名单、参数大小、调用预算、超时与结果截断只有一套门控，每次调用（含被拒绝）记录为独立的工具证据（`tool_evidence`，可经 `/api/tools/evidence` 查询）。
 - **源码审计**：自然语言需求 → 审计计划 → 异步作业 → 发现表与日志；优先调用外部代码审查 CLI，未安装时回退内置演示 findings。
 - **报告**：AI 报告 + Markdown/HTML/DOCX/PDF 导出；PDF 中文渲染依赖系统 CJK 字体。
@@ -56,7 +56,7 @@ LinkSec·AutoTest AI 是一套自托管、全中文的自动化渗透测试平�
 - 高风险能力默认关闭并受门控；不得为演示便利默认开启或绕过审批。
 - 能力标签必须诚实：mock、部分实现、伪实现不得在 UI/文档中表述为真实能力。仓库功能清单按“已实现 / 部分实现 / 模拟占位 / 伪实现 / 仅存储未生效 / 未实现”标注状态。
 - **去特征化**：用户可见界面与业务代码不出现外部参考产品的名称、链接或流程痕迹；NOTICE 中依法保留的上游署名除外。
-- 当前唯一前端是 `frontend/public/index.html`（单文件、全中文）；不存在第二套前端。
+- 当前前端是 `web/`（HeroUI React v3 + Vite，全中文）；`frontend/public/index.html` 是旧版单文件回退产物，不作为主前端维护。
 
 **待确认的产品事实**
 
@@ -79,7 +79,7 @@ LinkSec·AutoTest AI 是一套自托管、全中文的自动化渗透测试平�
 
 - **产品与部署文档**：`README.md`、`CHANGELOG.md`（v3.3–v4.3 迭代记录）、`LinkSec_AutoTest_AI_部署手册_v4.3.0.docx`。发布包 `docs/` 内含架构迁移、安全整改、MCP 接入交付说明、问题知识库与两份竞品对比。
 - **功能盘点**：`LinkSec-AutoTest-功能清单与开发计划-v1.0.xlsx`（144 条功能，含实现状态、处置与优先级）。
-- **可运行代码**：`goserver/`（Go 后端）、`backend/`（Python 基线）、`frontend/public/index.html`（单文件前端）、`deploy-go/`、`deploy-ubuntu/`、`docker/` 部署脚本。
+- **可运行代码**：`goserver/`（唯一 Go 后端）、`contract/`（API 契约夹具）、`web/` 与 `frontend/public/index.html`（前端）、`deploy-go/`、`deploy-ubuntu/`、`docker/` 部署脚本。
 - **演示数据**：后端 mock 模式内置分析；当前工作树不含独立前端演示数据。
 - **交付物**：`LinkSec_AutoTest_AI_v4.3.0.zip`；版本化 zip + 部署手册 + 演示 HTML 的交付惯例。
 - **缺失，不得虚构**：客户案例/证言、公开战果或 CVE 记录、性能基准、定价与商业条款、第三方测评或认证、真实截图库。

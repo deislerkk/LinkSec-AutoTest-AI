@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 
 	"linksec/goserver/internal/gov"
@@ -298,10 +299,16 @@ func toolAvailable(status scanner.ToolStatus) (bool, string, string) {
 func (s *Server) handleToolsStatus(w http.ResponseWriter, r *http.Request) {
 	// 重新探测 PATH：装完工具后无需重启进程（版本缓存按路径失效）。
 	s.engine.Tools().Refresh()
+	names := make([]string, 0, len(toolDefs))
+	for name := range toolDefs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	tools := []map[string]any{}
 	missing := []string{}
 	available := 0
-	for name, def := range toolDefs {
+	for _, name := range names {
+		def := toolDefs[name]
 		ok, path, version := toolAvailable(s.toolStatus(name))
 		if ok {
 			available++

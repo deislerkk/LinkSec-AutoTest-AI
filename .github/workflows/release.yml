@@ -16,11 +16,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+
+      - name: Go 测试（资源受限；假执行器/内存存储，不跑真实工具）
+        working-directory: goserver
+        env:
+          GOMAXPROCS: "2"
+          GOMEMLIMIT: 768MiB
+          GOTOOLCHAIN: local
+        run: go test -count=1 -timeout 120s -p 2 -parallel 2 ./...
+
       - name: 打包部署包（zip，排除 .git 与运行时数据）
         run: |
           mkdir -p dist
           zip -r dist/LinkSec_AutoTest_AI_${GITHUB_REF_NAME}.zip . \
-            -x ".git/*" "backend/data/*" "*.db" ".env" "dist/*"
+            -x ".git/*" "*/data/*" "*.db" ".env" ".env.test" "dist/*" "web/node_modules/*"
 
       - name: 创建 Release 并上传制品
         uses: softprops/action-gh-release@v2

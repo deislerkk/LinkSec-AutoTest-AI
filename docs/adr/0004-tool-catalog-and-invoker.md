@@ -4,6 +4,7 @@
 - 日期：2026-12-07
 - 相关模块：`goserver/internal/tools`、`goserver/internal/httpapi`、`goserver/internal/mcpclient`
 - 相关决策：ADR-0002（记录粒度写穿）、ADR-0003（扫描引擎）
+- 后续：ADR-0005 已删除 Python schema 副本与整个 Python 执行后端。
 
 ## 背景
 
