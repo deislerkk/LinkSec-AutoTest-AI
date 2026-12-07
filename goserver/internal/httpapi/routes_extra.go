@@ -37,7 +37,7 @@ func (s *Server) registerKnowledgeSkills(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/skills/{sid}", s.handleSkillOps)
 	mux.HandleFunc("PUT /api/skills/{sid}", s.handleSkillOps)
 	mux.HandleFunc("DELETE /api/skills/{sid}", s.handleSkillOps)
-	mux.HandleFunc("POST /api/skills/{sid}/execute", s.approvalMW("技能包执行")(s.handleSkillExecute))
+	mux.HandleFunc("POST /api/skills/{sid}/execute", s.guard("skill_exec", s.handleSkillExecute))
 }
 
 func (s *Server) registerTasksNotifications(mux *http.ServeMux) {

@@ -1,11 +1,8 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 )
 
 // ── 机器人 / 审批 ───────────────────────────────────────────────────
@@ -134,101 +131,42 @@ func (s *Server) handleGetApproval(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, a)
 }
 
+// handleApprovalApprove M1-1：审批通过 → 治理模块直接执行领域函数（去 HTTP 回环）。
 func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.approvals.get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	u := currentUser(r)
 	if u == nil {
 		writeJSON(w, 401, map[string]any{"error": "未登录"})
 		return
 	}
-	// v4.2.0（F3/F9）：审批人角色门控（仅管理员）+ 职责分离（不能自批）
-	if u.Role != "admin" {
-		writeJSON(w, 403, map[string]any{"error": "仅管理员可审批高危操作（角色门控）"})
+	if err := s.gov.Approve(aid, u); err != nil {
+		writeJSON(w, 403, map[string]any{"error": err.Error()})
 		return
 	}
-	if orStr(a["requester"], "") == u.Username {
-		writeJSON(w, 403, map[string]any{"error": "不能审批自己提交的申请（职责分离）"})
+	// 批准后立即以治理模块直连执行（exec_key 一次性、执行后清空）
+	if _, err := s.gov.Execute(r.Context(), aid, u, ""); err != nil {
+		writeJSON(w, 500, map[string]any{"error": "执行失败：" + err.Error()})
 		return
 	}
-	if a["status"] != "pending" {
-		writeJSON(w, 400, map[string]any{"error": "审批单已处理"})
-		return
-	}
-	a["status"] = "approved"
-	a["decided_by"] = u.Username
-	a["decided_at"] = nowISO()
-
-	// v4.2.0（F8）：审批通过后回放执行（一次性 exec_key 窗口，以审批人身份重放原始请求）
-	execKey := genID() + genID()
-	a["exec_key"] = execKey
-	a["status"] = "executing"
-	s.approvals.put(aid, a)
-
-	method := orStr(a["method"], "POST")
-	target := orStr(a["path"], "")
-	body, _ := a["json_body"].(json.RawMessage)
-	if len(body) == 0 {
-		body = json.RawMessage("{}")
-	}
-	query := ""
-	if qs := orStr(a["query_string"], ""); qs != "" {
-		query = "?" + qs
-	}
-	req := httptest.NewRequest(method, target+query, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Approval-Exec", execKey)
-	// 以审批人身份回放：转发审批人的 Bearer token
-	req.Header.Set("Authorization", "Bearer "+bearerToken(r))
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, req)
-
-	if rec.Code < 400 {
-		a["status"] = "executed"
-		a["result"] = "executed"
-		a["http_status"] = rec.Code
-	} else {
-		a["status"] = "failed"
-		a["result"] = "failed"
-		a["http_status"] = rec.Code
-	}
-	a["exec_key"] = nil
-	s.approvals.put(aid, a)
-	s.Audit("approval_approve", "审批单 "+aid+" 已通过并回放执行："+fmt.Sprint(a["status"]))
+	a, _ := s.gov.Approval(aid)
+	s.Audit("approval_approve", "审批单 "+aid+" 已通过并执行："+fmt.Sprint(a["status"]))
 	s.Persist()
 	writeJSON(w, 200, a)
 }
 
+// handleApprovalDeny M1-1：驳回走治理模块（admin-only + 职责分离）。
 func (s *Server) handleApprovalDeny(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.approvals.get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	u := currentUser(r)
 	if u == nil {
 		writeJSON(w, 401, map[string]any{"error": "未登录"})
 		return
 	}
-	// v4.2.0（F3）：驳回同样限管理员
-	if u.Role != "admin" {
-		writeJSON(w, 403, map[string]any{"error": "仅管理员可处理高危操作审批（角色门控）"})
+	if err := s.gov.Deny(aid, u); err != nil {
+		writeJSON(w, 403, map[string]any{"error": err.Error()})
 		return
 	}
-	if a["status"] != "pending" {
-		writeJSON(w, 400, map[string]any{"error": "审批单已处理"})
-		return
-	}
-	a["status"] = "denied"
-	a["decided_by"] = u.Username
-	a["result"] = "denied"
-	a["decided_at"] = nowISO()
-	s.approvals.put(aid, a)
+	a, _ := s.gov.Approval(aid)
 	s.Audit("approval_deny", "审批单 "+aid+" 已驳回")
 	s.Persist()
 	writeJSON(w, 200, a)
