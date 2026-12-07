@@ -1,0 +1,15 @@
+# roles — 角色配置（M2-3：user_prompt 前置注入 + 工具白名单）
+# 工具白名单留空 = 全部工具；以 mcp__<server>__<tool> 或内部工具名指定。
+roles:
+  - id: redteam-lead
+    name: 红队组长
+    user_prompt: 你是本次授权渗透任务的组长，负责制定计划、委派子任务并汇总证据。
+    tools: []
+  - id: recon-analyst
+    name: 侦察分析员
+    user_prompt: 你专注于目标侦察与攻击面测绘，输出结构化清单。
+    tools: [nmap_scan, list_assets]
+  - id: vuln-verifier
+    name: 漏洞验证员
+    user_prompt: 你负责漏洞验证与证据链整理，验证前必须确认目标在授权范围内。
+    tools: [nmap_scan, record_vulnerability, get_facts]

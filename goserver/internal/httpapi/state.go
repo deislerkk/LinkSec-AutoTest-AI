@@ -10,8 +10,9 @@ import (
 
 // kvUnit 通用内存集合单元（对齐 Python 的 dict 存储单元：knowledge/skills/tasks/…）。
 type kvUnit struct {
-	mu   sync.RWMutex
-	data map[string]json.RawMessage
+	mu    sync.RWMutex
+	data  map[string]json.RawMessage
+	dirty bool // M1-5：脏标记（Persist 只落变更单元）
 }
 
 func newKVUnit() *kvUnit {
@@ -29,11 +30,12 @@ func (u *kvUnit) get(id string, out any) bool {
 	return json.Unmarshal(raw, out) == nil
 }
 
-// put 序列化写入。
+// put 序列化写入（M1-5：标记脏单元，Persist 只落变更）。
 func (u *kvUnit) put(id string, v any) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.data[id] = mustRaw(v)
+	u.dirty = true
 }
 
 // del 删除。
@@ -42,6 +44,9 @@ func (u *kvUnit) del(id string) bool {
 	defer u.mu.Unlock()
 	_, ok := u.data[id]
 	delete(u.data, id)
+	if ok {
+		u.dirty = true
+	}
 	return ok
 }
 
@@ -65,11 +70,29 @@ func (u *kvUnit) list() []json.RawMessage {
 func (u *kvUnit) snapshot() map[string]json.RawMessage {
 	u.mu.RLock()
 	defer u.mu.RUnlock()
+	return u.snapshotLocked()
+}
+
+func (u *kvUnit) snapshotLocked() map[string]json.RawMessage {
 	out := map[string]json.RawMessage{}
 	for k, v := range u.data {
 		out[k] = v
 	}
 	return out
+}
+
+// dirtySnapshot M1-5：是否有变更 + 变更快照（Persist 只落脏单元）。
+func (u *kvUnit) dirtySnapshot() (bool, map[string]json.RawMessage) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.dirty, u.snapshotLocked()
+}
+
+// clearDirty flush 后清脏标记。
+func (u *kvUnit) clearDirty() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.dirty = false
 }
 
 // load 从持久化装载。
@@ -80,6 +103,7 @@ func (u *kvUnit) load(raw map[string]json.RawMessage) {
 	if u.data == nil {
 		u.data = map[string]json.RawMessage{}
 	}
+	u.dirty = false // 初始装载不视为变更
 }
 
 func sortStrings(s []string) {

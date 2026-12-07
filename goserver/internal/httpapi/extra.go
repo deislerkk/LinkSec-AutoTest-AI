@@ -564,8 +564,9 @@ func (s *Server) handleVulnStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(flow[v.Status]) > 0 && !contains(flow[v.Status], d.Status) {
-		// 非法流转（如 detected → exploited），放宽为允许（前端主要用 confirmed/remediated）
-		_ = flow
+		// M2-1（F-FORK-2）：非法流转强制 400（对齐 Python ext_v3 语义）
+		writeJSON(w, 400, map[string]any{"error": "非法状态流转：" + v.Status + " → " + d.Status})
+		return
 	}
 	v.Status = d.Status
 	s.engine.UpdateVuln(v)

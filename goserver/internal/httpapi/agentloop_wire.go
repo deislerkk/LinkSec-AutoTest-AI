@@ -160,7 +160,7 @@ func (s *Server) registerAgentTools() {
 		Name: "upsert_project_fact", Description: "把一条已确认的认知写入项目事实黑板（同 fact_key 覆盖更新）",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"fact_key": map[string]any{"type": "string"},
-			"category": map[string]any{"type": "string", "enum": []string{"target", "auth", "infra", "business", "finding", "chain", "poc"}},
+			"category": map[string]any{"type": "string", "enum": []string{"target", "auth", "infra", "business", "finding", "chain", "exploit", "poc", "note"}},
 			"summary":  map[string]any{"type": "string"},
 			"body":     map[string]any{"type": "string"}},
 			"required": []string{"fact_key", "category", "summary", "body"}},
@@ -202,15 +202,24 @@ func (s *Server) registerAgentTools() {
 	})
 }
 
-// firstProjectMap 取最近项目（M2-5 将按任务所属项目绑定；当前取第一个作为过渡）。
+// firstProjectMap M2-5：取最近更新项目（updated_at 最新优先；事实写入不再死绑第一个项目）。
 func (s *Server) firstProjectMap() map[string]any {
+	var best map[string]any
+	bestTs := ""
 	for _, raw := range s.projects.list() {
 		var p map[string]any
-		if jsonUnmarshal([]byte(raw), &p) == nil && fmt.Sprint(p["id"]) != "" {
-			return p
+		if jsonUnmarshal([]byte(raw), &p) != nil || fmt.Sprint(p["id"]) == "" {
+			continue
+		}
+		ts := orStr(p["updated_at"], orStr(p["created_at"], ""))
+		if ts >= bestTs {
+			best, bestTs = p, ts
 		}
 	}
-	return map[string]any{}
+	if best == nil {
+		return map[string]any{}
+	}
+	return best
 }
 
 // ── handleAIAgent 重写（M1-4 任务 4.5）：真循环 + MaxIters 生效 + mock 确定性降级 ──

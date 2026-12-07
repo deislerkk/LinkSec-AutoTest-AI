@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"linksec/goserver/internal/methodology"
 )
 
 var idRe = regexp.MustCompile(`^[a-z0-9_-]{2,32}$`)
@@ -23,6 +24,30 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/agents/{aid}/run", s.handleRunAgent)
 	mux.HandleFunc("POST /api/agents/orchestrate", s.handleOrchestrateAgents)
 	mux.HandleFunc("GET /api/agents/runs", s.handleListAgentRuns)
+	mux.HandleFunc("GET /api/agents/methodology", s.handleAgentsMethodology)
+}
+
+// handleAgentsMethodology M2-3：方法论文档（agents/*.md + roles/*.yaml）对外暴露，
+// 供编排引用（description/工具白名单/kind）。
+func (s *Server) handleAgentsMethodology(w http.ResponseWriter, r *http.Request) {
+	agents, err := methodology.LoadAgents()
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
+	roles, _ := methodology.LoadRoles()
+	sub, orch := 0, 0
+	for _, a := range agents {
+		if a.Kind == "orchestrator" {
+			orch++
+		} else {
+			sub++
+		}
+	}
+	writeJSON(w, 200, map[string]any{
+		"agents": agents, "roles": roles,
+		"subagents": sub, "orchestrators": orch,
+	})
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {

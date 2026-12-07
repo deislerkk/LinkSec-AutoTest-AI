@@ -211,7 +211,13 @@ func (s *Server) Persist() {
 		"assets": s.assets, "components": s.components, "bot_channels": s.bots,
 		"agents": s.agents, "code_audit_jobs": s.codeAuditJobs, "token_records": s.ledger,
 	} {
-		s.saveUnit(name, u.snapshot())
+		// M1-5：写放大治理——仅落有变更的单元（改一条知识不再全量重写其余 14 类）
+		dirty, snap := u.dirtySnapshot()
+		if !dirty {
+			continue
+		}
+		s.saveUnit(name, snap)
+		u.clearDirty()
 	}
 }
 

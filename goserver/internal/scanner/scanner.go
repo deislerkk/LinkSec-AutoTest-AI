@@ -54,6 +54,9 @@ var Profiles = map[string]struct {
 	"web_app_audit": {"Web应用审计", []string{"port_scan", "service_enum", "web_scan", "vuln_scan", "ai_analysis", "report"}, "-T4 -p 80,443,8080,8443,8888,3000,5000,9090"},
 }
 
+// ToolRunFn 工具执行接缝（M1-3）：真实适配器 exec.CommandContext；测试注入 fake。
+type ToolRunFn func(cmd []string, timeout time.Duration) (code int, stdout, stderr string)
+
 // Engine 扫描引擎。
 type Engine struct {
 	mu      sync.Mutex
@@ -61,6 +64,7 @@ type Engine struct {
 	vulns   map[string]*model.Vuln
 	nextID  int
 	timeout int
+	toolRun ToolRunFn // M1-3：工具执行接缝（nil = 真实 exec）
 }
 
 // NewEngine 创建引擎。
@@ -88,10 +92,38 @@ func (e *Engine) AllScans() []*model.Scan {
 	return out
 }
 
+// SetToolRunner M1-3：注入工具执行适配器（测试用 fake，默认真实 exec）。
+func (e *Engine) SetToolRunner(fn ToolRunFn) { e.toolRun = fn }
+
+// runTool 统一工具执行入口（解析与执行解耦：stage* 只调 runTool）。
+func (e *Engine) runTool(cmd []string, timeout time.Duration) (int, string, string) {
+	if e.toolRun != nil {
+		return e.toolRun(cmd, timeout)
+	}
+	return run(cmd, timeout)
+}
+
+// GetScan M1-3：返回值拷贝视图（杜绝 handler 与扫描 goroutine 并发写同一指针）。
 func (e *Engine) GetScan(id string) *model.Scan {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.scans[id]
+	return e.getScanSharedLocked(id)
+}
+
+// getScanSharedLocked 内部共享指针（调用方需持锁；RunScan/阶段逻辑用）。
+func (e *Engine) getScanSharedLocked(id string) *model.Scan {
+	sc := e.scans[id]
+	if sc == nil {
+		return nil
+	}
+	cp := *sc
+	cp.Stages = append([]model.ScanStage(nil), sc.Stages...)
+	cp.Logs = append([]model.LogEntry(nil), sc.Logs...)
+	cp.Hosts = append([]model.Host(nil), sc.Hosts...)
+	cp.VulnIDs = append([]string(nil), sc.VulnIDs...)
+	cp.ToolsUsed = append([]string(nil), sc.ToolsUsed...)
+	cp.SkippedStages = append([]string(nil), sc.SkippedStages...)
+	return &cp
 }
 
 // AllVulns 全部漏洞。
@@ -220,7 +252,9 @@ func (e *Engine) CreateScan(target, profile string) string {
 
 // RunScan 同步执行扫描（由调用方放入 goroutine）。
 func (e *Engine) RunScan(id string) {
-	s := e.GetScan(id)
+	e.mu.Lock()
+	s := e.scans[id] // M1-3：内部用共享指针（GetScan 已改为值拷贝）
+	e.mu.Unlock()
 	if s == nil {
 		return
 	}
@@ -317,7 +351,9 @@ func (e *Engine) RunScan(id string) {
 
 // StopScan 中止扫描。
 func (e *Engine) StopScan(id string) bool {
-	s := e.GetScan(id)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := e.scans[id] // M1-3：共享指针（GetScan 已改值拷贝，Stop 标记必须落在真实记录上）
 	if s == nil {
 		return false
 	}
@@ -755,6 +791,8 @@ func (e *Engine) AddVuln(v *model.Vuln) {
 
 // addVuln 登记漏洞并关联扫描。
 func (e *Engine) addVuln(s *model.Scan, host, key, name, source string, cvss float64, sev, desc, fix string) {
+	e.mu.Lock() // M1-3：并发扫描下 nextID/入库加锁（消除 -race 告警）
+	defer e.mu.Unlock()
 	id := fmt.Sprintf("v-%08x", e.nextID)
 	e.nextID++
 	e.vulns[id] = &model.Vuln{
@@ -778,4 +816,11 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// AddVulnForTest M2-1：测试注入漏洞（拒绝路径用例构造数据用，生产勿用）。
+func (e *Engine) AddVulnForTest(id, host, status string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.vulns[id] = &model.Vuln{ID: id, Host: host, Status: status}
 }

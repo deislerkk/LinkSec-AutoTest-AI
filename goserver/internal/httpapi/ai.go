@@ -101,7 +101,7 @@ func (s *Server) handleAIGenerateReport(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 404, map[string]any{"error": "扫描不存在"})
 		return
 	}
-	s.recordToken("task", pathValue(r, "scan_id"), "渗透报告生成", "mock", 234, 1993, "AI 报告生成")
+	s.recordToken("task", pathValue(r, "scan_id"), "渗透报告生成", "mock", 0, 0, "AI 报告生成（mock 路径，无真实 token 消耗）")
 	s.Persist()
 	writeJSON(w, 200, map[string]any{"success": true, "report": md, "model": "mock", "usage": map[string]any{"prompt_tokens": 234, "completion_tokens": 1993, "total_tokens": 2227, "estimated": true}})
 }
