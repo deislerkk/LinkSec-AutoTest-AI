@@ -34,6 +34,43 @@
 : `gov.Runner`：终端命令执行的接口。生产实现 `gov.ShellRunner` 带超时与
   `WaitDelay`；测试注入假实现，避免真实 shell 命令拖住测试机。
 
+## 扫描
+
+**扫描引擎（Scan Engine）**
+: `scanner.Engine`：拥有扫描记录、漏洞记录与扫描 goroutine。对外只有两个扫描
+  方法：`Start` 启动一次扫描，`Snapshot` 取一份值拷贝视图；外部拿不到
+  `*model.Scan` 共享指针。
+
+**扫描快照（Scan Snapshot）**
+: `Snapshot` 返回的 `model.Scan` 值拷贝（含日志、阶段、主机与端口）。SSE 与
+  handler 只读快照，扫描 goroutine 在引擎锁内写状态，二者不会竞争同一对象。
+
+**扫描阶段（Stage）**
+: `Profiles` 中的一个阶段 ID；实现登记在 `stageTable`，编排循环只查表，不再
+  switch。阶段代码通过 `stageRun` 写状态，同样拿不到共享指针。
+
+**扫描终态（Scan Status）**
+: `ResolveStatus` 的判定：有工具阶段却 0 工具执行 → `failed`；有警告 →
+  `completed_with_warnings`；否则 `completed`；用户中止为 `stopped`。
+
+**工具执行接缝（Tool Executor）**
+: `scanner.Executor`：输入 `Command`（工具名、参数、超时），输出 `Output`
+  （退出码、stdout、stderr）。生产实现 `OSExecutor` 带超时与 `WaitDelay`；
+  测试用 `scanner/scannertest` 的假执行器，扫描测试不启动任何真实工具。
+
+**工具探针（Toolbox）**
+: `scanner.Toolbox`：`Path` 只做 LookPath，`Probe` 做有超时、有缓存的版本探测。
+  扫描阶段与 `/api/tools/*` 共用同一探针，`Refresh` 后新装工具无需重启进程。
+
+**解析产物（Finding）**
+: 解析函数（`parseNmapXML` / `parseNmapVulnXML` / `parseNuclei` / `parseNikto` /
+  `parseHydra`）的返回值：纯值的漏洞候选，未分配 ID、未入库。解析测试只用
+  XML/文本 fixture，不需要安装工具。
+
+**漏洞登记（Vuln Registry）**
+: 引擎内部负责分配漏洞 ID、入库、关联扫描、状态机（`detected` / `confirmed` /
+  `exploited` / `remediated`）与风险评分的部分。
+
 ## 状态与持久化
 
 **记录（Record）**

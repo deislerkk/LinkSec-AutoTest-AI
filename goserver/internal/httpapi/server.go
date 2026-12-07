@@ -76,6 +76,15 @@ type Server struct {
 	mcp *mcpclient.Manager // v4.3.0：外部 MCP 客户端
 }
 
+// Option 装配可替换的组件（目前只有扫描引擎）。
+// 测试用 scannertest 装配假执行器，扫描全链路不产生真实进程。
+type Option func(*Server)
+
+// WithEngine 用给定引擎替换默认引擎。
+func WithEngine(e *scanner.Engine) Option {
+	return func(s *Server) { s.engine = e }
+}
+
 // New 装配服务器：打开存储 → 装载状态 → 建 RBAC/引擎。
 func New(cfg *config.Config) (*Server, error) {
 	backend, err := store.Open(cfg)
@@ -86,8 +95,8 @@ func New(cfg *config.Config) (*Server, error) {
 }
 
 // NewWithBackend 用已打开的存储后端装配服务器。
-// 生产走 New；测试注入内存后端，断言「写了哪几条记录」。
-func NewWithBackend(cfg *config.Config, backend store.Backend) (*Server, error) {
+// 生产走 New；测试注入内存后端与假扫描引擎，断言「写了哪几条记录」。
+func NewWithBackend(cfg *config.Config, backend store.Backend, opts ...Option) (*Server, error) {
 	st, err := state.Open(backend)
 	if err != nil {
 		_ = backend.Close()
@@ -97,6 +106,9 @@ func NewWithBackend(cfg *config.Config, backend store.Backend) (*Server, error) 
 		cfg: cfg, state: st, engine: scanner.NewEngine(),
 		settings: model.Settings{}, agentRuns: []map[string]any{},
 		started: time.Now(),
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	s.projects = st.Unit("projects")
 	s.chains = st.Unit("chains")
@@ -197,14 +209,8 @@ func NewWithBackend(cfg *config.Config, backend store.Backend) (*Server, error) 
 		mcpMgr.Start(startCtx)
 	}()
 
-	// 重启中断标记（对齐 v3.9 语义）
-	for _, sc := range s.engine.AllScans() {
-		if sc.Status == "running" || sc.Status == "pending" {
-			sc.Status = "interrupted"
-			sc.FinishedAt = time.Now().Format("2006-01-02T15:04:05")
-			s.scans.Put(sc.ID, scanRecord(sc))
-		}
-	}
+	// 重启中断标记（对齐 v3.9 语义）：策略由扫描引擎拥有。
+	s.engine.MarkInterrupted()
 
 	// 启动装载产生的默认值/密钥/迁移记录先落一次盘，再交给后台定时器。
 	if err := s.state.Flush(); err != nil {
@@ -213,7 +219,7 @@ func NewWithBackend(cfg *config.Config, backend store.Backend) (*Server, error) 
 	// 扫描日志等非请求路径产生的记录依赖后台定时器落盘；测试可设 0 关闭。
 	s.state.StartAutoFlush(time.Duration(cfg.FlushMS) * time.Millisecond)
 	log.Printf("[go-server] 已装载 %d 用户 / %d 角色 / %d 扫描 / %d 漏洞（存储：%s）",
-		len(mgr.Users), len(mgr.Roles), len(s.engine.AllScans()), len(s.engine.AllVulns()),
+		len(mgr.Users), len(mgr.Roles), len(s.engine.Snapshots()), len(s.engine.Vulns()),
 		backendName(cfg))
 	return s, nil
 }
@@ -225,8 +231,12 @@ func backendName(cfg *config.Config) string {
 	return "SQLite"
 }
 
-// Close 停止落盘定时器、flush 脏记录并关闭后端。
+// Close 取消运行中的扫描、停止落盘定时器、flush 脏记录并关闭后端。
 func (s *Server) Close() {
+	// 先让扫描 goroutine 停下，避免它们在存储关闭之后继续写记录。
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	s.engine.Shutdown(shutdownCtx)
+	cancel()
 	if s.mcp != nil {
 		s.mcp.Close()
 	}

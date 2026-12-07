@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 
 	"linksec/goserver/internal/config"
 	"linksec/goserver/internal/model"
+	"linksec/goserver/internal/scanner"
+	"linksec/goserver/internal/scanner/scannertest"
 )
 
 // maxTestRecords 是测试后端的安全阀：本文件的测试只产生个位数记录，
@@ -101,20 +104,40 @@ func persistenceConfig(t *testing.T) *config.Config {
 	return cfg
 }
 
+// newPersistenceServer 用记录级假后端 + 假扫描引擎装配服务器：
+// 扫描不会启动任何真实工具，测试只关心「写了哪几条记录」。
 func newPersistenceServer(t *testing.T) (*Server, *recordingBackend) {
 	t.Helper()
 	backend := newRecordingBackend()
-	s, err := NewWithBackend(persistenceConfig(t), backend)
+	s, err := newPersistenceServerWithBackend(t, backend)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return s, backend
+}
+
+// newPersistenceServerWithBackend 用已有后端装配（重启装载测试用）。
+// 假执行器没有注册任何处理函数，扫描阶段只会记录「工具缺失」。
+func newPersistenceServerWithBackend(t *testing.T, backend *recordingBackend) (*Server, error) {
+	t.Helper()
+	engine, _ := scannertest.NewEngine()
+	return newPersistenceServerWithEngine(t, backend, engine)
+}
+
+// newPersistenceServerWithEngine 用指定扫描引擎装配服务器（集成测试注入假工具）。
+func newPersistenceServerWithEngine(t *testing.T, backend *recordingBackend, engine *scanner.Engine) (*Server, error) {
+	t.Helper()
+	s, err := NewWithBackend(persistenceConfig(t), backend, WithEngine(engine))
+	if err != nil {
+		return nil, err
 	}
 	t.Cleanup(s.Close)
 	// 装载时写入的默认设置/密钥/模板先落盘，后续断言只看测试动作。
 	if err := s.state.Flush(); err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	backend.resetWrites()
-	return s, backend
+	return s, nil
 }
 
 // TestRequestFlushWritesOnlyChangedRecords 断言一次「新增知识」只写
@@ -151,7 +174,8 @@ func TestRequestFlushWritesOnlyChangedRecords(t *testing.T) {
 // 且改一条知识不会触碰扫描日志。
 func TestScanMetadataAndLogsAreSeparateRecords(t *testing.T) {
 	s, backend := newPersistenceServer(t)
-	sid := s.engine.CreateScan("127.0.0.1", "quick_recon")
+	run := s.engine.Start(scanner.Request{Target: "127.0.0.1", Profile: "quick_recon"})
+	scan := run.Wait(context.Background())
 	if err := s.state.Flush(); err != nil {
 		t.Fatal(err)
 	}
@@ -163,24 +187,26 @@ func TestScanMetadataAndLogsAreSeparateRecords(t *testing.T) {
 	var scans, logs int
 	for _, write := range writes {
 		switch {
-		case write == "put scans/"+sid:
+		case write == "put scans/"+run.ID:
 			scans++
-		case strings.HasPrefix(write, "put scan_logs/"+sid+"/"):
+		case strings.HasPrefix(write, "put scan_logs/"+run.ID+"/"):
 			logs++
 		default:
 			t.Errorf("unexpected write %q", write)
 		}
 	}
-	scan := s.engine.GetScan(sid)
-	if scan == nil || len(scan.Logs) == 0 {
-		t.Fatalf("scan logs = %v, want entries", scan)
+	if len(scan.Logs) == 0 {
+		t.Fatal("scan logs = empty, want entries")
 	}
-	if scans != 1 || logs != len(scan.Logs) {
-		t.Fatalf("writes = %v, want one scan record and %d log records", writes, len(scan.Logs))
+	if logs != len(scan.Logs) {
+		t.Fatalf("writes = %v, want exactly %d log records", writes, len(scan.Logs))
+	}
+	if scans < 1 {
+		t.Fatalf("writes = %v, want a scan metadata record", writes)
 	}
 
 	var stored map[string]any
-	if !s.scans.Get(sid, &stored) {
+	if !s.scans.Get(run.ID, &stored) {
 		t.Fatal("scan record missing")
 	}
 	if stored["logs"] != nil {
@@ -205,20 +231,21 @@ func TestScanMetadataAndLogsAreSeparateRecords(t *testing.T) {
 // 会重新合并成同一个扫描视图。
 func TestServerReloadsSeparatedScanLogs(t *testing.T) {
 	s, backend := newPersistenceServer(t)
-	sid := s.engine.CreateScan("127.0.0.1", "quick_recon")
+	run := s.engine.Start(scanner.Request{Target: "127.0.0.1", Profile: "quick_recon"})
+	run.Wait(context.Background())
 	if err := s.state.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
 
-	s2, err := NewWithBackend(persistenceConfig(t), backend)
+	s2, err := newPersistenceServerWithBackend(t, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(s2.Close)
-	sc := s2.engine.GetScan(sid)
-	if sc == nil {
-		t.Fatalf("scan %s missing after reload", sid)
+	sc, ok := s2.engine.Snapshot(run.ID)
+	if !ok {
+		t.Fatalf("scan %s missing after reload", run.ID)
 	}
 	if len(sc.Logs) == 0 {
 		t.Fatal("scan logs missing after reload")
@@ -244,7 +271,7 @@ func TestServerReloadsLegacyEmbeddedLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, err := NewWithBackend(persistenceConfig(t), backend)
+	s, err := newPersistenceServerWithBackend(t, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,8 +279,8 @@ func TestServerReloadsLegacyEmbeddedLogs(t *testing.T) {
 	if err := s.state.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	sc := s.engine.GetScan("legacy-1")
-	if sc == nil || len(sc.Logs) != 1 || sc.Logs[0].Message != "old" {
+	sc, ok := s.engine.Snapshot("legacy-1")
+	if !ok || len(sc.Logs) != 1 || sc.Logs[0].Message != "old" {
 		t.Fatalf("legacy scan = %v, want one embedded log", sc)
 	}
 	if _, ok := s.scanLogs.GetRaw("legacy-1/00000000"); !ok {

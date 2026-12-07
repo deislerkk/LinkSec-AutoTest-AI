@@ -147,8 +147,8 @@ func llmPostJSON(u, apiKey string, payload any, out any) error {
 
 // ── 攻击链自动构建（确定性 DAG，防幻觉门控）─────────────────────────────
 func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
-	sc := s.engine.GetScan(scanID)
-	if sc == nil {
+	sc, ok := s.engine.Snapshot(scanID)
+	if !ok {
 		return nil, fmt.Errorf("扫描不存在")
 	}
 	if len(sc.ToolsUsed) == 0 {
@@ -193,7 +193,7 @@ func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
 	}
 	sevWeight := map[string]int{"critical": 90, "high": 70, "medium": 50, "low": 30}
 	risk := 40
-	for _, v := range s.engine.AllVulns() {
+	for _, v := range s.engine.Vulns() {
 		if v.ScanID != scanID {
 			continue
 		}

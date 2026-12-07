@@ -7,6 +7,7 @@ import (
 
 	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/report"
+	"linksec/goserver/internal/scanner"
 )
 
 // ── AI 分析 / 报告 / 编排 / agent / token 台账 ────────────────────────
@@ -69,12 +70,12 @@ func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
 
 // genReport 生成扫描报告文本。
 func (s *Server) genReport(scanID string) (string, bool) {
-	sc := s.engine.GetScan(scanID)
-	if sc == nil {
+	sc, ok := s.engine.Snapshot(scanID)
+	if !ok {
 		return "", false
 	}
 	vulns := []map[string]any{}
-	for _, v := range s.engine.AllVulns() {
+	for _, v := range s.engine.Vulns() {
 		if v.ScanID == scanID {
 			vulns = append(vulns, map[string]any{
 				"name": v.Name, "cve": v.CVE, "cvss": v.CVSS, "severity": v.Severity,
@@ -226,13 +227,12 @@ func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(strings.ToLower(d.Goal), "web") || strings.Contains(strings.ToLower(d.Goal), "http") {
 		profile = "web_app_audit"
 	}
-	sid := s.engine.CreateScan(target, profile)
-	s.engine.RunScan(sid)
-	sc := s.engine.GetScan(sid)
+	run := s.engine.Start(scanner.Request{Target: target, Profile: profile})
+	sc := run.Wait(r.Context())
 	calls := []map[string]any{{
 		"tool": "nmap_scan", "params": map[string]any{"target": target, "profile": profile},
 		"result": fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险 %.1f/10",
-			sid, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
+			run.ID, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
 	}}
 	s.Audit("ai_agent", "Agent 工具循环："+truncStr(d.Goal, 60))
 	writeJSON(w, 200, map[string]any{

@@ -2,9 +2,12 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+
+	"linksec/goserver/internal/scanner"
 )
 
 // ── /api/auth/me ───────────────────────────────────────────────────
@@ -415,29 +418,23 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleVulnStatus(w http.ResponseWriter, r *http.Request) {
 	vid := pathValue(r, "vid")
-	v := s.engine.GetVuln(vid)
-	if v == nil {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	var d struct {
 		Status string `json:"status"`
 	}
 	_ = readJSON(r, &d)
-	flow := map[string][]string{
-		"detected": {"confirmed", "remediated"}, "confirmed": {"exploited", "remediated", "detected"},
-		"exploited": {"remediated", "confirmed"}, "remediated": {"detected"},
-	}
-	if !contains([]string{"detected", "confirmed", "exploited", "remediated"}, d.Status) {
+	// 状态机与漏洞记录同居扫描引擎；handler 只做 HTTP 码映射。
+	v, err := s.engine.SetVulnStatus(vid, d.Status)
+	switch {
+	case errors.Is(err, scanner.ErrNoVuln):
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		return
+	case errors.Is(err, scanner.ErrBadVulnStatus):
 		writeJSON(w, 400, map[string]any{"error": "非法状态"})
 		return
+	case err != nil:
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
 	}
-	if len(flow[v.Status]) > 0 && !contains(flow[v.Status], d.Status) {
-		// 非法流转（如 detected → exploited），放宽为允许（前端主要用 confirmed/remediated）
-		_ = flow
-	}
-	v.Status = d.Status
-	s.engine.UpdateVuln(v)
 	s.Audit("vuln_status", "漏洞 "+vid+" 状态 → "+d.Status)
 	writeJSON(w, 200, v)
 }

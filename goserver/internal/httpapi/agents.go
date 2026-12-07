@@ -1,13 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"regexp"
 	"strings"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/scanner"
 )
 
 var idRe = regexp.MustCompile(`^[a-z0-9_-]{2,32}$`)
@@ -160,13 +161,12 @@ func (s *Server) runAgentWithWhitelist(aid string, a map[string]any, goal string
 		if strings.Contains(strings.ToLower(goal), "web") || strings.Contains(strings.ToLower(goal), "http") {
 			profile = "web_app_audit"
 		}
-		sid := s.engine.CreateScan(target, profile)
-		s.engine.RunScan(sid)
-		sc := s.engine.GetScan(sid)
+		run := s.engine.Start(scanner.Request{Target: target, Profile: profile})
+		sc := run.Wait(context.Background())
 		calls = append(calls, map[string]any{
 			"tool": "nmap_scan", "params": map[string]any{"target": target, "profile": profile},
 			"result": fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险 %.1f/10",
-				sid, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
+				run.ID, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
 		})
 	}
 	if aid == "reporter" || len(whitelist) == 0 {
@@ -284,42 +284,22 @@ func (s *Server) registerTools(r *gov.Router) {
 	r.HandleFunc("GET /api/tools/install-cmd", s.handleToolsInstallCmd)
 }
 
-func execLookPath(name string) (string, error) { return exec.LookPath(name) }
+// toolStatus 是工具巡检的唯一事实来源：与扫描阶段共用同一个工具探针。
+// 版本探测有超时与缓存，不会让巡检请求被挂住的工具拖死。
+func (s *Server) toolStatus(name string) scanner.ToolStatus { return s.engine.Tools().Probe(name) }
 
-// execCmd 执行 name -version 或 --version 取版本首行。
-func execCmd(name string, dashVersion bool, flag string) (string, error) {
-	args := []string{}
-	if flag != "" {
-		args = append(args, flag)
-	}
-	out, err := exec.Command(name, args...).CombinedOutput()
-	return string(out), err
-}
-
-func toolAvailable(name string) (bool, string, string) {
-	path, err := execLookPath(name)
-	if err != nil {
-		return false, "", ""
-	}
-	version := ""
-	for _, f := range []string{"-version", "--version", "-h"} {
-		if out, err := execCmd(name, false, f); err == nil {
-			lines := strings.Split(strings.TrimSpace(out), "\n")
-			if len(lines) > 0 && lines[0] != "" {
-				version = truncStr(lines[0], 40)
-				break
-			}
-		}
-	}
-	return true, path, version
+func toolAvailable(status scanner.ToolStatus) (bool, string, string) {
+	return status.Available, status.Path, status.Version
 }
 
 func (s *Server) handleToolsStatus(w http.ResponseWriter, r *http.Request) {
+	// 重新探测 PATH：装完工具后无需重启进程（版本缓存按路径失效）。
+	s.engine.Tools().Refresh()
 	tools := []map[string]any{}
 	missing := []string{}
 	available := 0
 	for name, def := range toolDefs {
-		ok, path, version := toolAvailable(name)
+		ok, path, version := toolAvailable(s.toolStatus(name))
 		if ok {
 			available++
 		} else {
@@ -344,7 +324,7 @@ func (s *Server) handleToolsCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "未知工具"})
 		return
 	}
-	ok, path, version := toolAvailable(d.Tool)
+	ok, path, version := toolAvailable(s.toolStatus(d.Tool))
 	writeJSON(w, 200, map[string]any{"name": d.Tool, "available": ok, "path": path, "version": version})
 }
 
@@ -368,7 +348,7 @@ func (s *Server) handleToolsInstall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "未知工具"})
 		return
 	}
-	ok, _, _ := toolAvailable(d.Tool)
+	ok, _, _ := toolAvailable(s.toolStatus(d.Tool))
 	if ok {
 		writeJSON(w, 200, map[string]any{"tool": d.Tool, "ok": true, "message": d.Tool + " 已可用", "install_cmd": installCmdFor(d.Tool)})
 		return
@@ -386,7 +366,7 @@ func (s *Server) handleToolsRepairAll(w http.ResponseWriter, r *http.Request) {
 	repaired := []map[string]any{}
 	failed := []map[string]any{}
 	for name := range toolDefs {
-		ok, _, _ := toolAvailable(name)
+		ok, _, _ := toolAvailable(s.toolStatus(name))
 		if ok {
 			continue
 		}

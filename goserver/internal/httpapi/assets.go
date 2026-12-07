@@ -288,8 +288,8 @@ func (s *Server) handleComponentsExtract(w http.ResponseWriter, r *http.Request)
 		ScanID string `json:"scan_id"`
 	}
 	_ = readJSON(r, &d)
-	sc := s.engine.GetScan(d.ScanID)
-	if sc == nil {
+	sc, ok := s.engine.Snapshot(d.ScanID)
+	if !ok {
 		writeJSON(w, 404, map[string]any{"error": "扫描不存在"})
 		return
 	}

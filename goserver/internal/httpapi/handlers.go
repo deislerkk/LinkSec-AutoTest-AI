@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -211,7 +212,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 
 // ── 扫描 / 漏洞 / 总览 ───────────────────────────────────────────────
 func (s *Server) handleListScans(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.engine.AllScans())
+	writeJSON(w, 200, s.engine.Snapshots())
 }
 
 func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
@@ -230,21 +231,22 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 	if d.Profile == "" {
 		d.Profile = "full_pentest"
 	}
-	sid := s.engine.CreateScan(d.Target, d.Profile)
+	run := s.engine.Start(scanner.Request{Target: d.Target, Profile: d.Profile})
 	go func() {
-		s.engine.RunScan(sid)
+		// 请求已返回，扫描生命周期独立于 handler 的 ctx。
+		run.Wait(context.Background())
 		// v4.2.0：扫描完成后基于真实证据自动构建攻击链
-		if chain, err := s.buildChainFromScan(sid); err == nil {
-			s.Audit("chain_auto_build", "扫描 "+sid+" 自动构建攻击链 "+fmt.Sprint(chain["id"]))
+		if chain, err := s.buildChainFromScan(run.ID); err == nil {
+			s.Audit("chain_auto_build", "扫描 "+run.ID+" 自动构建攻击链 "+fmt.Sprint(chain["id"]))
 		}
 	}()
-	s.Audit("scan_create", "创建扫描任务 "+sid+"，目标 "+d.Target)
-	writeJSON(w, 201, map[string]any{"scan_id": sid, "status": "started", "target": d.Target})
+	s.Audit("scan_create", "创建扫描任务 "+run.ID+"，目标 "+d.Target)
+	writeJSON(w, 201, map[string]any{"scan_id": run.ID, "status": "started", "target": d.Target})
 }
 
 func (s *Server) handleGetScan(w http.ResponseWriter, r *http.Request) {
-	sc := s.engine.GetScan(pathValue(r, "sid"))
-	if sc == nil {
+	sc, ok := s.engine.Snapshot(pathValue(r, "sid"))
+	if !ok {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -252,7 +254,7 @@ func (s *Server) handleGetScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStopScan(w http.ResponseWriter, r *http.Request) {
-	if !s.engine.StopScan(pathValue(r, "sid")) {
+	if !s.engine.Stop(pathValue(r, "sid")) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -280,8 +282,8 @@ func (s *Server) handleScanStream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
-			sc := s.engine.GetScan(sid)
-			if sc == nil {
+			sc, ok := s.engine.Snapshot(sid)
+			if !ok {
 				fmt.Fprintf(w, "event: error\ndata: {\"error\":\"不存在\"}\n\n")
 				fl.Flush()
 				return
@@ -305,7 +307,7 @@ func (s *Server) handleScanStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListVulns(w http.ResponseWriter, r *http.Request) {
-	vulns := s.engine.AllVulns()
+	vulns := s.engine.Vulns()
 	out := make([]any, 0, len(vulns))
 	for _, v := range vulns {
 		out = append(out, v)
@@ -315,8 +317,8 @@ func (s *Server) handleListVulns(w http.ResponseWriter, r *http.Request) {
 
 // handleGetVuln v4.2.0（F10）：单条漏洞 GET（对齐 Python /api/vulnerabilities/{vid}）。
 func (s *Server) handleGetVuln(w http.ResponseWriter, r *http.Request) {
-	v := s.engine.GetVuln(pathValue(r, "vid"))
-	if v == nil {
+	v, ok := s.engine.Vuln(pathValue(r, "vid"))
+	if !ok {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -324,20 +326,21 @@ func (s *Server) handleGetVuln(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	vulns := s.engine.AllVulns()
+	vulns := s.engine.Vulns()
 	bySev := map[string]int{"critical": 0, "high": 0, "medium": 0, "low": 0}
 	running := 0
 	for _, v := range vulns {
 		bySev[v.Severity]++
 	}
-	for _, sc := range s.engine.AllScans() {
+	scans := s.engine.Snapshots()
+	for _, sc := range scans {
 		if sc.Status == "running" {
 			running++
 		}
 	}
 	writeJSON(w, 200, map[string]any{
 		"by_severity": bySev, "total_vulns": len(vulns),
-		"total_scans": len(s.engine.AllScans()), "running_scans": running,
-		"tools_available": len(scanner.Tools),
+		"total_scans": len(scans), "running_scans": running,
+		"tools_available": len(s.engine.Tools().Snapshot()),
 	})
 }
