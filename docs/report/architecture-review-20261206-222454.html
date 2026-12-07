@@ -1,0 +1,777 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LinkSec·AutoTest AI 架构审计（后端）</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      html { scroll-behavior: smooth; }
+      body {
+        font-family: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      }
+      .zh-serif { font-family: "Noto Serif SC", "Songti SC", "STSong", serif; }
+      .mono { font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace; }
+      .seam { stroke-dasharray: 5 5; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+      .grid-paper {
+        background-image: linear-gradient(#e7e5e4 1px, transparent 1px),
+          linear-gradient(90deg, #e7e5e4 1px, transparent 1px);
+        background-size: 16px 16px;
+      }
+      .mermaid { display: flex; justify-content: center; }
+      article[id] { scroll-margin-top: 24px; }
+      @media print {
+        article { break-inside: avoid; }
+      }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 antialiased">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-14">
+      <!-- ───────────────────────── 头部 ───────────────────────── -->
+      <header class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p class="text-[11px] uppercase tracking-[0.2em] text-slate-500">Architecture Review · 后端</p>
+            <h1 class="zh-serif text-4xl font-bold tracking-tight mt-1">LinkSec·AutoTest AI</h1>
+            <p class="text-slate-600 mt-2">把浅模块变深：可测试性、局部性、AI 可导航性</p>
+          </div>
+          <div class="text-right text-sm text-slate-500 mono">
+            <div>2026-12-06</div>
+            <div>baseline 1d87de8</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600">
+          <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <span class="flex items-center gap-2"><span class="inline-block h-4 w-7 border border-slate-400 bg-white"></span>模块</span>
+            <span class="flex items-center gap-2"><svg width="28" height="8"><line x1="0" y1="4" x2="28" y2="4" class="seam" stroke="#64748b" stroke-width="2"/></svg>接缝</span>
+            <span class="flex items-center gap-2"><svg width="28" height="8"><line x1="0" y1="4" x2="20" y2="4" class="leak" stroke-width="2"/><path d="M20 1 L28 4 L20 7 Z" fill="#dc2626"/></svg>泄漏 / 分叉</span>
+            <span class="flex items-center gap-2"><span class="inline-block h-4 w-7 deep"></span>深模块</span>
+            <span class="text-slate-400">|</span>
+            <span>范围：<b>仅后端</b>（Go 当前实现 + Python 基线），前端不纳入</span>
+          </div>
+        </div>
+
+        <!-- 度量 -->
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div class="rounded-lg border border-slate-200 bg-white p-3">
+            <div class="mono text-2xl font-semibold">7,010</div>
+            <div class="text-[11px] text-slate-500 mt-1">Go 行数 / 8 包</div>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-white p-3">
+            <div class="mono text-2xl font-semibold">5,821</div>
+            <div class="text-[11px] text-slate-500 mt-1">Python 行数 / 17 文件</div>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-white p-3">
+            <div class="mono text-2xl font-semibold">116</div>
+            <div class="text-[11px] text-slate-500 mt-1">HTTP handler 函数</div>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-white p-3">
+            <div class="mono text-2xl font-semibold">66</div>
+            <div class="text-[11px] text-slate-500 mt-1">s.Persist() 调用点</div>
+          </div>
+          <div class="rounded-lg border border-slate-200 bg-white p-3">
+            <div class="mono text-2xl font-semibold">2 / 8</div>
+            <div class="text-[11px] text-slate-500 mt-1">有测试的包（Go）</div>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 leading-relaxed">
+          无 <span class="mono">GLOSSARY.md</span> 与 <span class="mono">docs/adr/</span>，本次审计按 <span class="mono">PRODUCT.md</span> 的既有术语（扫描配置、攻击链、审批中心、工具巡检、证据链、收敛）对齐。
+          会话仅有一个基线提交，无法用提交热度推断热点，因此按「变更成本 × 领域重要性」选择候选。
+        </p>
+      </header>
+
+      <!-- ───────────────────────── 候选 ───────────────────────── -->
+      <section id="candidates" class="space-y-12">
+
+        <!-- ═══════════ 1 ═══════════ -->
+        <article id="c1" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2.5 py-1">强烈建议</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">进程间 · 双实现</span>
+              <span class="text-[11px] text-slate-400 mono">#1</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">收敛双后端：同一套领域规则的两份实现</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 bg-stone-50/60 p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-2">Before</div>
+                <pre class="mermaid">
+flowchart TB
+  subgraph PY["Python / Flask :15000"]
+    P1[scanner.py] --- P2[approvals.py] --- P3[chain_builder.py] --- P4[assets.py]
+  end
+  subgraph GO["Go / net-http :15001"]
+    G1[scanner] --- G2[approvalMW] --- G3[buildChainFromScan] --- G4[handleAssets*]
+  end
+  P1 -. 语义分叉 .-> G1
+  P2 -. 语义分叉 .-> G2
+  P3 -. 语义分叉 .-> G3
+  P4 -. 语义分叉 .-> G4
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#b91c1c;
+  class P1,P2,P3,P4,G1,G2,G3,G4 leak
+                </pre>
+              </div>
+              <div class="rounded-lg border border-slate-200 bg-stone-50/60 p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-2">After</div>
+                <pre class="mermaid">
+flowchart TB
+  subgraph GO2["Go 单一执行后端"]
+    M1[scanner] --- M2[治理门控] --- M3[攻击链] --- M4[资产台账]
+  end
+  PY2["Python：只读契约夹具<br/>路由表 + 响应样例，不执行业务"] -. 参照 .-> M1
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class M1,M2,M3,M4 deep
+  classDef ro fill:#f5f5f4,color:#57534e,stroke-dasharray:4 4;
+  class PY2 ro
+                </pre>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                backend/app.py · ext_v3.py · scanner.py · approvals.py · chain_builder.py · assets.py · components.py · ai_analyst.py · rbac.py · report_export.py · token_usage.py<br />
+                goserver/internal/{httpapi, scanner, rbac, report, store}/**
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  每个领域概念都有两份实现，且已经分叉：危险命令拦截在 Python 用 shlex 解析 + 20 余个基名黑名单（<span class="mono text-xs">app.py:83</span>），在 Go 是 7 条子串匹配（<span class="mono text-xs">c2.go:210</span>）；漏洞状态机在 Python 强制校验（<span class="mono text-xs">ext_v3.py:811</span>），在 Go 算出 flow 后 <span class="mono text-xs">_ = flow</span> 直接丢弃（<span class="mono text-xs">extra.go:461</span>）。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  只保留 Go 一个执行后端。Python 版降级为契约夹具：保留路由清单与响应样例供对照，删除业务实现。治理规则、扫描阶段、攻击链构建、台账语义各只存在一处。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>删除测试通过：删掉一份实现，复杂度集中在另一处，而不是转移</li>
+                <li>局部性：一条治理规则只改一个模块</li>
+                <li>杠杆：一份实现支撑 N 个路由、M 个测试</li>
+                <li>「能力标签必须诚实」只需在一个实现上核对</li>
+                <li>测试规模减半：不必为两套行为各写一套断言</li>
+                <li>部署选型从「两套后端」变成「一个后端」</li>
+              </ul>
+            </div>
+
+            <div class="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">
+              <b>产品硬约束冲突：</b>PRODUCT.md 要求「能力标签必须诚实」「高风险能力默认关闭并受门控」。两份实现意味着任何一侧的加固无法保证另一侧，这已不是重构偏好，而是当前实现与约束的偏差。
+            </div>
+          </div>
+        </article>
+
+        <!-- ═══════════ 2 ═══════════ -->
+        <article id="c2" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2.5 py-1">强烈建议</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">进程内 · 状态所有权</span>
+              <span class="text-[11px] text-slate-400 mono">#2</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">状态与持久化：把「全量快照」换成记录粒度的写穿</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <!-- before: cross-section -->
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">Before · 一次「新增知识条目」</div>
+                <div class="flex items-center gap-2 mb-3">
+                  <span class="mono text-[11px] rounded bg-slate-100 px-2 py-1">POST /api/knowledge</span>
+                  <svg width="22" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke="#dc2626" stroke-width="2"/><path d="M18 1 L24 4 L18 7 Z" fill="#dc2626"/></svg>
+                  <span class="mono text-[11px] rounded bg-red-50 text-red-700 px-2 py-1">s.Persist()</span>
+                </div>
+                <div class="space-y-[3px]">
+                  <div class="h-[9px] rounded-sm bg-slate-300"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-300"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-300"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-300"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-red-200"></div>
+                  <div class="h-[9px] rounded-sm bg-red-300"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-slate-200"></div>
+                  <div class="h-[9px] rounded-sm bg-amber-200"></div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  22 次 <span class="mono">store.Save(unit)</span> 整单元覆盖；<span class="mono">scans</span> 单元包含全部扫描的全部日志（琥珀色）。
+                </div>
+              </div>
+
+              <!-- after: one band -->
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">After · 同一请求</div>
+                <div class="flex items-center gap-2 mb-3">
+                  <span class="mono text-[11px] rounded bg-slate-100 px-2 py-1">POST /api/knowledge</span>
+                  <svg width="22" height="8"><line x1="0" y1="4" x2="18" y2="4" stroke="#059669" stroke-width="2"/><path d="M18 1 L24 4 L18 7 Z" fill="#059669"/></svg>
+                  <span class="mono text-[11px] rounded bg-emerald-50 text-emerald-700 px-2 py-1">Records.Create</span>
+                </div>
+                <div class="deep rounded-md h-16 flex items-center justify-center text-center px-3">
+                  <div>
+                    <div class="text-[11px] uppercase tracking-wider text-slate-300">状态模块</div>
+                    <div class="text-xs text-slate-100 mt-1">标记脏记录 → 请求结束时 flush 脏单元</div>
+                  </div>
+                </div>
+                <div class="mt-3 flex items-center gap-2">
+                  <svg width="16" height="8"><line x1="0" y1="4" x2="12" y2="4" stroke="#059669" stroke-width="2"/><path d="M12 1 L18 4 L12 7 Z" fill="#059669"/></svg>
+                  <span class="mono text-[11px] rounded bg-emerald-50 text-emerald-700 px-2 py-1">1 次记录写 + 1 次日志增量</span>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  扫描日志作为独立追加流，不再因为「改了一条知识」而全量重写。
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                goserver/internal/httpapi/server.go:189 <span class="text-slate-400">(Persist)</span> · state.go <span class="text-slate-400">(kvUnit)</span> · store/{store,sqlite,postgres}.go · 全部 handler
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  没有模块拥有「何时写、写什么」这个决定：66 个 handler 各自调用 <span class="mono text-xs">s.Persist()</span>，它序列化 22 个单元后逐个整单元覆盖，且全程持有全局 <span class="mono text-xs">s.mu</span>。写入量与本次变更无关，只与平台总数据量成正比；日志无限增长的扫描任务会把每一次无关写入拖成全量重写。接口（<span class="mono text-xs">Save(unit, entries)</span>）的粒度是「单元」，而真实变更的粒度是「记录」。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  存储接缝改成记录粒度：<span class="mono text-xs">Put(unit, key, blob)</span> / <span class="mono text-xs">Delete(unit, key)</span> / <span class="mono text-xs">All(unit)</span>；上层状态模块维护脏集合，请求结束统一 flush；扫描日志单独增量追加。SQLite 与 Postgres 仍是同一接缝下的两个适配器（接缝是真实的，不是假设的）。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>局部性：写入策略集中在一个模块</li>
+                <li>杠杆：handler 少一步，新增模块不必记得持久化</li>
+                <li>测试：内存后端起服务，断言「写了哪几条」</li>
+                <li>写放大从 O(总状态) 降到 O(变更)</li>
+                <li>全局锁不再包住序列化全部状态</li>
+                <li>日志增长与无关写入解耦</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- ═══════════ 3 ═══════════ -->
+        <article id="c3" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2.5 py-1">强烈建议</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">进程内 · 外部工具</span>
+              <span class="text-[11px] text-slate-400 mono">#3</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">扫描引擎：执行、解析、状态策略挤在一个模块里</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <!-- before: nested call graph -->
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">Before · 一个模块承担五件事</div>
+                <div class="border border-slate-300 rounded-md p-2 text-[11px] mono text-slate-600 relative">
+                  Engine.RunScan
+                  <div class="mt-2 ml-3 space-y-1">
+                    <div class="border border-slate-300 rounded p-1.5">stage* → exec.Command(<span class="text-red-600">run()</span>)</div>
+                    <div class="border border-slate-300 rounded p-1.5">parseNmapXML → 直接改 *Scan</div>
+                    <div class="border border-slate-300 rounded p-1.5">addVuln → e.nextID++ <span class="text-red-600">（无锁）</span></div>
+                    <div class="border border-slate-300 rounded p-1.5">risk score / 状态判定 / 日志</div>
+                  </div>
+                  <svg class="absolute -right-3 top-16" width="44" height="40">
+                    <line x1="0" y1="0" x2="30" y2="26" class="leak" stroke-width="2"/>
+                    <path d="M26 20 L38 32 L22 34 Z" fill="#dc2626"/>
+                  </svg>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  <span class="mono">GetScan</span> 返回共享指针，goroutine 无锁追加 Logs/Stages，handler 同时序列化同一对象；<span class="mono">addVuln</span> 在 goroutine 里无锁自增 ID。解析函数与 <span class="mono">exec</span> 粘死，测试必须跑真工具。
+                </div>
+              </div>
+
+              <!-- after: one thick module with faded internals -->
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">After · 一个接口，四个内部模块</div>
+                <div class="border-2 border-slate-900 rounded-md overflow-hidden">
+                  <div class="bg-stone-100 px-3 py-2 text-[11px] mono text-slate-700 border-b border-slate-300">
+                    Run(ctx, req) Result ｜ Snapshot(id) ScanView
+                  </div>
+                  <div class="deep p-3 space-y-1">
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">ScanRunner · 编排 + 状态策略</div>
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">ToolExecutor · 接缝（exec / fake）</div>
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">Parsers · 纯函数 → findings</div>
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">VulnRegistry · 入库 + 评分</div>
+                  </div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  对外只有值语义的视图；解析用 XML fixture 测；工具检测只有一个来源（现在 <span class="mono">scanner.init</span> 与 <span class="mono">/api/tools/status</span> 是两套，装完工具不重启不生效）。
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                goserver/internal/scanner/scanner.go:23 <span class="text-slate-400">(全局 Tools)</span> · :91 <span class="text-slate-400">(GetScan)</span> · :212 <span class="text-slate-400">(RunScan)</span> · :731 <span class="text-slate-400">(addVuln)</span><br />
+                goserver/internal/httpapi/handlers.go:269 <span class="text-slate-400">(SSE)</span> · ai.go · agents.go <span class="text-slate-400">(同步 RunScan)</span>
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  接口太窄而实现太挤：一个 <span class="mono text-xs">Engine</span> 同时是编排器、命令执行器、四种输出解析器、漏洞仓库、评分器与状态机。所有权不清导致并发写同一 <span class="mono text-xs">*model.Scan</span>；纯函数没有被提取成「返回 findings」，所以解析无法脱离真实工具测试；工具探测存在两套事实来源。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  对外收成两个方法：执行一次扫描、取一份快照（值拷贝）。内部拆成编排 / 执行接缝 / 纯解析 / 漏洞登记四块；<span class="mono text-xs">ToolExecutor</span> 一个真实适配器 + 一个 fake 适配器（两个适配器，接缝是真实的）。阶段策略（跳过、警告、失败判定）留在编排器里，成为可读的一张表。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>解析测试用 fixture，不装 nmap</li>
+                <li>所有权清晰：race 与重复 ID 消失</li>
+                <li>工具巡检与扫描同一事实来源</li>
+                <li>阶段策略可枚举、可断言</li>
+                <li>接口是测试面：两个方法覆盖全部行为</li>
+                <li>新增工具只加一个解析函数</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- ═══════════ 4 ═══════════ -->
+        <article id="c4" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold px-2.5 py-1">强烈建议</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">进程内 · 策略</span>
+              <span class="text-[11px] text-slate-400 mono">#4</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">治理门控：三个装饰器 + 一次 HTTP 回环，可以一个头绕过</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 bg-stone-50/60 p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-2">Before</div>
+                <pre class="mermaid">
+flowchart LR
+  R[POST 高危动作] --> C[converge 开关]
+  C --> A[approvalMW]
+  A -->|有头即放行| H[领域 handler]
+  A -->|无头| Q[(审批单)]
+  Q --> AP[approve]
+  AP -->|s.Handler 回环| A
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#b91c1c;
+  class A,AP leak
+                </pre>
+                <div class="mt-2 text-[11px] text-red-700 leading-relaxed">
+                  <span class="mono">c2.go:33</span> 只判断 <span class="mono">X-Approval-Exec</span> 非空；<span class="mono">bots.go:167</span> 生成的 <span class="mono">exec_key</span> 从未被校验。
+                </div>
+              </div>
+              <div class="rounded-lg border border-slate-200 bg-stone-50/60 p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-2">After</div>
+                <pre class="mermaid">
+flowchart LR
+  R2[POST 高危动作] --> D[治理模块 Decide]
+  D -->|allow| E[领域函数]
+  D -->|pending| Q2[(审批单)]
+  D -->|deny| X[拒绝]
+  Q2 --> AP2[approve]
+  AP2 -->|Execute 直接调用| E
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class D deep
+                </pre>
+                <div class="mt-2 text-[11px] text-slate-500 leading-relaxed">
+                  决策与执行同一模块，规则表是数据，不是散落在注册处的三个装饰器。
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                goserver/internal/httpapi/c2.go:15 <span class="text-slate-400">(converge)</span> · :29 <span class="text-slate-400">(approvalMW)</span> · :210 <span class="text-slate-400">(dangerousCmd)</span><br />
+                bots.go:137 <span class="text-slate-400">(approve 回放)</span> · rbac.go:356 <span class="text-slate-400">(Gate)</span> · extra.go:344 <span class="text-slate-400">(skill 执行)</span>
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  治理不是模块，而是「注册路由时要记得套上的装饰器」。审批通过后把原始请求重新丢回 <span class="mono text-xs">s.Handler()</span> 在审批请求里同步执行；回放判据是一个未校验的头。危险命令拦截是另一份 7 条子串清单，与 Python 版语义不同。策略、审批状态机、命令拦截、能力开关四处分散，跨模块泄漏。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  一个治理模块：<span class="mono text-xs">Decide(action, actor, input) → allow | pending | deny</span>，<span class="mono text-xs">Execute(approved) → Result</span> 直接调用领域函数。高危动作表、能力开关、危险命令规则作为模块内部数据；RBAC 权限校验从中间件里挪进同一个决策点。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-900">
+              <b>不是「值得讨论」：</b>任何 operator 只要带一个非空的 <span class="mono">X-Approval-Exec</span> 头，就能跳过审批中心直接执行 C2 指令 / WebShell / 终端 / 技能包。这与 PRODUCT.md「高风险能力默认关闭并受门控、不得绕过审批」直接冲突。
+            </div>
+
+            <div class="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">
+              <b>ADR 提示：</b>当前 <span class="mono">docs/adr/</span> 为空，无既有决策需要重开。建议在此候选落地后补一条 ADR：<i>「治理决策与执行在同一进程内完成，审批回放不经过 HTTP 层」</i>，避免未来的架构审计再提「用内部 HTTP 回放」。
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>删除测试：删掉三个装饰器与回放路径，复杂度集中</li>
+                <li>策略表是纯函数，表驱动测试即可</li>
+                <li>审批状态机与审计一处留痕</li>
+                <li>不再有「新增 handler 忘了套门控」</li>
+                <li>能力标签在一处可被审计核对</li>
+                <li>测试不需要起 HTTP</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- ═══════════ 5 ═══════════ -->
+        <article id="c5" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold px-2.5 py-1">值得探索</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">端口与适配器 · 工具</span>
+              <span class="text-[11px] text-slate-400 mono">#5</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">工具目录与工具调用：广告 7 个，能调 0 个</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <!-- advertised vs callable matrix -->
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">Before · /api/tools 承诺 vs /api/tools/call 能力</div>
+                <div class="text-[11px] mono text-slate-600 grid grid-cols-[1fr_72px_72px] gap-y-1 items-center">
+                  <div class="text-slate-400 uppercase tracking-wider text-[10px]">工具</div>
+                  <div class="text-slate-400 uppercase tracking-wider text-[10px] text-center">列表可见</div>
+                  <div class="text-slate-400 uppercase tracking-wider text-[10px] text-center">可调用</div>
+
+                  <div class="border-t border-slate-100 pt-1">nmap_scan</div>
+                  <div class="text-center text-emerald-600 border-t border-slate-100 pt-1">✓</div>
+                  <div class="text-center text-red-600 border-t border-slate-100 pt-1">✗ 400</div>
+
+                  <div>list_assets</div><div class="text-center text-emerald-600">✓</div><div class="text-center text-red-600">✗ 400</div>
+                  <div>get_scan</div><div class="text-center text-emerald-600">✓</div><div class="text-center text-red-600">✗ 400</div>
+                  <div>create_report</div><div class="text-center text-emerald-600">✓</div><div class="text-center text-red-600">✗ 400</div>
+                  <div>upsert_project_fact</div><div class="text-center text-emerald-600">✓</div><div class="text-center text-red-600">✗ 400</div>
+                  <div>record_vulnerability</div><div class="text-center text-emerald-600">✓</div><div class="text-center text-red-600">✗ 400</div>
+                  <div>get_facts</div><div class="text-center text-emerald-600">✓</div><div class="text-center text-red-600">✗ 400</div>
+                  <div class="border-t border-slate-100 pt-1 text-slate-500">mcp__*/__*</div>
+                  <div class="text-center text-emerald-600 border-t border-slate-100 pt-1">✓</div>
+                  <div class="text-center text-emerald-600 border-t border-slate-100 pt-1">✓</div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  <span class="mono">mcptools.go:117</span>：非外部工具一律 400。智能体运行则完全绕过这个目录，按「白名单里有扫描工具就跑 full_pentest」硬编码。
+                </div>
+              </div>
+
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">After · 一个目录 + 一个调用器</div>
+                <div class="rounded-md border-2 border-slate-900 overflow-hidden">
+                  <div class="bg-stone-100 px-3 py-2 text-[11px] mono border-b border-slate-300">ToolCatalog · 唯一 schema 来源</div>
+                  <div class="deep p-3">
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">ToolInvoker.Call(name, args, actor)</div>
+                    <div class="mt-2 grid grid-cols-2 gap-2">
+                      <div class="rounded border border-slate-600 px-2 py-1 text-[10px] mono text-slate-300">内部工具适配器</div>
+                      <div class="rounded border border-slate-600 px-2 py-1 text-[10px] mono text-slate-300">MCP 工具适配器</div>
+                    </div>
+                    <div class="mt-2 text-[10px] text-slate-400">门控 · 预算 · 超时 · 截断 · 证据</div>
+                  </div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  两个适配器（内部 / 外部）让接缝成为真实的接缝；智能体循环只认识 <span class="mono">Call</span>。
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                goserver/internal/httpapi/mcptools.go · mcpclient/{manager,call,config}.go · agents.go ≥runAgentWithWhitelist<br />
+                backend/ai_analyst.py <span class="text-slate-400">(AGENT_TOOLS_SCHEMA 第二份)</span>
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  接口承诺「目录里的工具都能调」，实现只服务其中一类。内部工具的 schema 在 Go 与 Python 各硬编码一份，执行又散在三处（tools/call、runAgentWithWhitelist、mcpclient.Call）。证据链被塞进攻击链存储，用一个固定 id <span class="mono text-xs">agent-tools-evidence</span> 当容器。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  目录唯一（schema 由各自模块注册），调用唯一（<span class="mono text-xs">Call(name, args, actor)</span>，门控与证据由调用器统一施加）。证据作为独立记录类型，不再寄生在攻击链里。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>目录与能力一致，不再 400</li>
+                <li>门控只有一处，漏不掉</li>
+                <li>证据链可独立查询与断言</li>
+                <li>schema 一份，两个后端不再漂移</li>
+                <li>智能体循环可用 fake 适配器测</li>
+                <li>新增工具 = 注册一次</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- ═══════════ 6 ═══════════ -->
+        <article id="c6" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold px-2.5 py-1">值得探索</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">进程内 · 记录集合</span>
+              <span class="text-[11px] text-slate-400 mono">#6</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">记录集合：15 个 kvUnit，15 份复制粘贴的 CRUD</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <!-- repeated blocks -->
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">Before · 同一个六步块被抄了 15 次</div>
+                <div class="grid grid-cols-3 gap-2 text-[10px] mono">
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">get<br />404<br />改 map<br />put<br />Persist<br />JSON</div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  29 处相同 404 文案，31 处 <span class="mono">var d map[string]any</span>。「哪些字段可改」没有规则：project 过滤 id/created_at，agent 只允许 5 个字段，其余任意覆盖。
+                </div>
+              </div>
+
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">After · 一个记录模块</div>
+                <div class="rounded-md border-2 border-slate-900 overflow-hidden">
+                  <div class="bg-stone-100 px-3 py-2 text-[11px] mono border-b border-slate-300">
+                    Create · Get · Update · Delete · List
+                  </div>
+                  <div class="deep p-3 space-y-1">
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">字段白名单 + 校验</div>
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">审计事件（自动）</div>
+                    <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">脏标记 → 状态模块 flush</div>
+                  </div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  handler 只保留 HTTP 语义；新增一类记录 = 传一个类型参数，不是再抄一遍。
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                goserver/internal/httpapi/state.go · extra.go · assets.go · agents.go · c2.go · bots.go · codeaudit.go
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  <span class="mono text-xs">kvUnit</span> 的接口（get/put/del/list/snapshot）与实现几乎同宽：它只是 <span class="mono text-xs">map[string]json.RawMessage</span> 的加锁包装，调用方仍要自己拆包、合并、校验、审计、持久化。结果同一段流程在 15 个模块里各写一遍，且每处的校验强度不同。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  一个泛型记录模块承载增删改查 + 可写字段 + 审计 + 脏标记；<span class="mono text-xs">kvUnit</span> 变成它内部的存储细节。领域模块（资产、组件、智能体…）只声明自己的记录类型与不变量。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>删除测试：删掉 kvUnit，复杂度集中而非消失</li>
+                <li>接口收窄：五个方法覆盖 15 类记录</li>
+                <li>字段校验规则成为可断言数据</li>
+                <li>审计不再依赖每个 handler 记得调</li>
+                <li>一处修 bug，15 个模块同时受益</li>
+                <li>handler 行数显著下降，AI 更易导航</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- ═══════════ 7 ═══════════ -->
+        <article id="c7" class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div class="px-6 pt-6 pb-4 border-b border-slate-100">
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+              <span class="rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold px-2.5 py-1">值得探索</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 text-[11px] px-2.5 py-1">端口与适配器 · 外部依赖</span>
+              <span class="text-[11px] text-slate-400 mono">#7</span>
+            </div>
+            <h2 class="zh-serif text-2xl font-bold">AI 分析与 Token 台账：失败被吞掉，用量被编出来</h2>
+          </div>
+
+          <div class="px-6 py-5 space-y-5">
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">Before · 每个调用方各自回退</div>
+                <div class="space-y-2 text-[10px] mono">
+                  <div class="rounded border border-red-300 bg-red-50 px-2 py-1.5">llmChat → ("", nil) <span class="text-red-700">无法区分：未配 Key / 超时 / 空回复</span></div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div class="rounded border border-slate-300 p-1.5 leading-tight">analyze<br />→ mock<br />→ usage 估算</div>
+                    <div class="rounded border border-slate-300 p-1.5 leading-tight">orchestrate<br />→ mock<br />→ 再判一次</div>
+                    <div class="rounded border border-slate-300 p-1.5 leading-tight">report<br />→ 固定<br />234/1993</div>
+                  </div>
+                  <div class="rounded border border-slate-300 p-1.5 leading-tight">agent → 同步跑完整扫描 → iterations: 1</div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  <span class="mono">ai.go:97</span> 在从未调用 LLM 时把 234/1993 token 写进台账，标记为 <span class="mono">mock</span> 但数值看起来像真实计量。
+                </div>
+              </div>
+
+              <div class="rounded-lg border border-slate-200 bg-white p-4">
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-3">After · 一个分析模块 + Provider 接缝</div>
+                <div class="rounded-md border-2 border-slate-900 overflow-hidden">
+                  <div class="bg-stone-100 px-3 py-2 text-[11px] mono border-b border-slate-300">
+                    Analyze(ctx, req) (Result, Usage, error)
+                  </div>
+                  <div class="deep p-3">
+                    <div class="grid grid-cols-2 gap-2">
+                      <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">真实 Provider</div>
+                      <div class="rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">Mock Provider（显式）</div>
+                    </div>
+                    <div class="mt-2 rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">
+                      Usage{estimated:true, model:"mock"} 一路传到台账
+                    </div>
+                    <div class="mt-2 rounded bg-white/10 px-2 py-1 text-[10px] mono text-slate-200">
+                      AgentLoop · 工具经 ToolInvoker
+                    </div>
+                  </div>
+                </div>
+                <div class="mt-3 text-[11px] text-slate-500 leading-relaxed">
+                  两个适配器让接缝成为真实的接缝；失败是 <span class="mono">error</span>，不是空字符串。
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">涉及文件</div>
+              <p class="mono text-sm text-slate-700 leading-relaxed">
+                goserver/internal/httpapi/ai.go · llm.go:94 <span class="text-slate-400">(llmChat)</span> · agents.go<br />
+                backend/ai_analyst.py · backend/token_usage.py
+              </p>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">问题</div>
+                <p class="text-slate-700 leading-relaxed">
+                  <span class="mono text-xs">llmChat</span> 的接口隐藏了错误模式：返回 <span class="mono text-xs">("", nil)</span>，于是每个调用方都要自己判断该回退、该报错还是该标 mock。用量记录与真实调用脱钩，与「能力标签必须诚实」的约束冲突；智能体在 HTTP 请求里同步跑一次完整扫描，「循环」名不符实。
+                </p>
+              </div>
+              <div>
+                <div class="text-[11px] uppercase tracking-wider text-slate-500 mb-1">方案</div>
+                <p class="text-slate-700 leading-relaxed">
+                  分析模块返回 <span class="mono text-xs">(Result, Usage, error)</span>，Provider 作为接缝在启动时选定；mock 适配器自己声明 <span class="mono text-xs">estimated</span> 与 <span class="mono text-xs">model</span>，台账只记录模块给出的真实值。智能体循环独立成可测模块，工具调用经第 5 条的 <span class="mono text-xs">ToolInvoker</span>。
+                </p>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-amber-900">
+              <b>能力标签冲突：</b>台账里出现「模型 mock、token 234/1993、estimated 缺失」的记录，正是 PRODUCT.md 明令禁止的「伪实现被表述为真实能力」。
+            </div>
+
+            <div class="rounded-lg bg-emerald-50/70 border border-emerald-200 p-4">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-800 mb-2">收获</div>
+              <ul class="text-sm text-emerald-900 grid md:grid-cols-2 gap-x-6 gap-y-1 list-disc list-inside">
+                <li>失败可区分：未配置 / 超时 / 空回复</li>
+                <li>用量诚实：估算与实测两条路径</li>
+                <li>回退逻辑集中一处，三处调用变一处</li>
+                <li>Mock 适配器可被单独测试</li>
+                <li>智能体循环可注入 fake 工具</li>
+                <li>接口是测试面：一个方法覆盖三种模式</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+      </section>
+
+      <!-- ───────────────────────── 首选 ───────────────────────── -->
+      <section id="top-recommendation">
+        <div class="rounded-2xl border-2 border-slate-900 bg-white p-6 shadow-sm">
+          <div class="text-[11px] uppercase tracking-[0.2em] text-slate-500 mb-2">Top recommendation</div>
+          <h2 class="zh-serif text-2xl font-bold mb-3">
+            先做 <a href="#c4" class="underline decoration-emerald-400 decoration-2 underline-offset-4">#4 治理门控</a>
+          </h2>
+          <p class="text-slate-700 leading-relaxed">
+            它是产品声明里唯一的差异点，也是当前唯一能用一行请求头绕过的东西：<span class="mono text-xs">approvalMW</span> 只检查头是否非空，生成的 <span class="mono text-xs">exec_key</span> 从不校验，审批回放还通过 <span class="mono text-xs">s.Handler()</span> 回环执行。改动面完全在进程内，不碰存储、不碰扫描器，可以先把策略表与决策点立起来，再让 #2 / #3 / #5 在它之上收敛。
+          </p>
+          <p class="text-sm text-slate-500 mt-3">
+            顺序建议：<b class="text-slate-700">#4</b> 立规矩 → <b class="text-slate-700">#2</b> 立状态所有权 → <b class="text-slate-700">#3 / #5</b> 立执行接缝 → <b class="text-slate-700">#1 / #6 / #7</b> 收口。<b>#1</b> 的价值最大但前置依赖最多，放在规则与接缝稳定之后。
+          </p>
+        </div>
+      </section>
+
+      <footer class="pt-4 pb-8 text-xs text-slate-400">
+        <p>审计范围：仓库后端（Go 当前实现 / Python 基线）。前端、web/ 目录与文档产物不在范围内。</p>
+        <p class="mt-1">术语：模块、接口、实现、深度、浅、接缝、适配器、杠杆、局部性（codebase-design）。</p>
+      </footer>
+    </main>
+  </body>
+</html>
