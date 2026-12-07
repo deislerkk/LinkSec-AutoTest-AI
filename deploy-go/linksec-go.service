@@ -1,0 +1,22 @@
+[Unit]
+Description=LinkSec AutoTest AI Go Backend (__VERSION__)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=linksec-go
+Group=linksec-go
+WorkingDirectory=/opt/linksec-go
+EnvironmentFile=-/etc/linksec-go.env
+ExecStart=/opt/linksec-go/linksec-go
+Restart=on-failure
+RestartSec=3
+
+# nmap SYN 等原始套接字能力；不以 root 运行
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

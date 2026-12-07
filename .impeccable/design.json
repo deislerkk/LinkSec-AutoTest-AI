@@ -1,0 +1,559 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T02:11:02.215857+00:00",
+  "title": "Design System: LinkSec·AutoTest AI",
+  "extensions": {
+    "colorMeta": {
+      "signal-blue": {
+        "role": "primary",
+        "displayName": "Signal Blue",
+        "canonical": "#006FEE",
+        "tonalRamp": [
+          "#000C3A",
+          "#002267",
+          "#00399B",
+          "#0059D7",
+          "#2080FF",
+          "#58A9FF",
+          "#98D0FF",
+          "#D0EDFF"
+        ]
+      },
+      "signal-blue-deep": {
+        "role": "primary",
+        "displayName": "Signal Blue Deep",
+        "canonical": "#0055BB",
+        "tonalRamp": [
+          "#000E33",
+          "#00255D",
+          "#003D8D",
+          "#0F5EC4",
+          "#3A83ED",
+          "#69ABFF",
+          "#A1D0FF",
+          "#D4EDFF"
+        ]
+      },
+      "analysis-violet": {
+        "role": "secondary",
+        "displayName": "Analysis Violet",
+        "canonical": "#7828C8",
+        "tonalRamp": [
+          "#1A0036",
+          "#360661",
+          "#551393",
+          "#7B2DCC",
+          "#9F58F6",
+          "#C186FF",
+          "#DDB8FF",
+          "#F3E1FF"
+        ]
+      },
+      "alert-amber": {
+        "role": "tertiary",
+        "displayName": "Alert Amber",
+        "canonical": "#F5A524",
+        "tonalRamp": [
+          "#230900",
+          "#451D00",
+          "#6A3100",
+          "#984E00",
+          "#BF7200",
+          "#E19A2F",
+          "#F6C485",
+          "#FFE7C7"
+        ]
+      },
+      "severity-crimson": {
+        "role": "tertiary",
+        "displayName": "Severity Crimson",
+        "canonical": "#F31260",
+        "tonalRamp": [
+          "#330005",
+          "#5D0015",
+          "#8D0026",
+          "#C7003F",
+          "#F31360",
+          "#FF6088",
+          "#FFA2B5",
+          "#FFD7DE"
+        ]
+      },
+      "verified-green": {
+        "role": "tertiary",
+        "displayName": "Verified Green",
+        "canonical": "#17C964",
+        "tonalRamp": [
+          "#001B00",
+          "#003700",
+          "#005703",
+          "#007F18",
+          "#00A441",
+          "#3FC96E",
+          "#91E4A5",
+          "#CEF8D6"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#FAFAFA",
+        "tonalRamp": [
+          "#121212",
+          "#292929",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ABABAB",
+          "#CECECE",
+          "#EBEBEB"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "#121212",
+          "#292929",
+          "#424242",
+          "#636363",
+          "#868686",
+          "#ABABAB",
+          "#CECECE",
+          "#EBEBEB"
+        ]
+      },
+      "fog": {
+        "role": "neutral",
+        "displayName": "Fog",
+        "canonical": "#F4F4F5",
+        "tonalRamp": [
+          "#111112",
+          "#292929",
+          "#424243",
+          "#636364",
+          "#868687",
+          "#ABABAB",
+          "#CDCDCE",
+          "#EBEBEB"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#E4E7EC",
+        "tonalRamp": [
+          "#111213",
+          "#28292B",
+          "#404246",
+          "#616368",
+          "#84868B",
+          "#A8ABAF",
+          "#CCCED1",
+          "#EAEBED"
+        ]
+      },
+      "hairline-strong": {
+        "role": "neutral",
+        "displayName": "Hairline Strong",
+        "canonical": "#D4D8DE",
+        "tonalRamp": [
+          "#101213",
+          "#27292C",
+          "#404346",
+          "#606369",
+          "#83868C",
+          "#A8ABB0",
+          "#CBCED2",
+          "#EAEBED"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#11181C",
+        "tonalRamp": [
+          "#0F1214",
+          "#252A2C",
+          "#3D4347",
+          "#5C656A",
+          "#7F888D",
+          "#A4ACB1",
+          "#C9CFD2",
+          "#E8ECED"
+        ]
+      },
+      "graphite": {
+        "role": "neutral",
+        "displayName": "Graphite",
+        "canonical": "#3F3F46",
+        "tonalRamp": [
+          "#111114",
+          "#28282C",
+          "#424247",
+          "#62626A",
+          "#85858D",
+          "#AAAAB1",
+          "#CDCDD2",
+          "#EBEBEE"
+        ]
+      },
+      "slate": {
+        "role": "neutral",
+        "displayName": "Slate",
+        "canonical": "#71717A",
+        "tonalRamp": [
+          "#111114",
+          "#28282D",
+          "#424248",
+          "#62626B",
+          "#85858E",
+          "#AAAAB3",
+          "#CDCDD3",
+          "#EBEBEE"
+        ]
+      },
+      "terminal-navy": {
+        "role": "neutral",
+        "displayName": "Terminal Navy",
+        "canonical": "#1A2540",
+        "tonalRamp": [
+          "#0D111C",
+          "#212939",
+          "#38425A",
+          "#556382",
+          "#7786A7",
+          "#9DABCA",
+          "#C4CEE4",
+          "#E6EBF7"
+        ]
+      },
+      "terminal-foam": {
+        "role": "neutral",
+        "displayName": "Terminal Foam",
+        "canonical": "#C8D8F0",
+        "tonalRamp": [
+          "#0D1219",
+          "#222934",
+          "#384353",
+          "#566479",
+          "#79879D",
+          "#9EACC1",
+          "#C5CFDD",
+          "#E6ECF3"
+        ]
+      },
+      "phosphor": {
+        "role": "accent",
+        "displayName": "Phosphor",
+        "canonical": "#5EF0AE",
+        "tonalRamp": [
+          "#001A06",
+          "#003617",
+          "#005529",
+          "#007C43",
+          "#00A265",
+          "#44C68D",
+          "#93E2B9",
+          "#CFF6E0"
+        ]
+      },
+      "boot-ink": {
+        "role": "neutral",
+        "displayName": "Boot Ink",
+        "canonical": "#06120D",
+        "tonalRamp": [
+          "#0E1311",
+          "#232B27",
+          "#3A4540",
+          "#586761",
+          "#7B8A83",
+          "#A0AFA8",
+          "#C6D1CC",
+          "#E7EDEA"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles, modal titles, risk score; Syne 800 with tight tracking."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "KPI values in stat cards; Syne 800 at 28px."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Panel and section headers; Inter 700 at 13px."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Application copy and descriptions; Inter 15px. Table cells step down to 12.5px."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Form labels and detail captions; 11.5px uppercase with 0.8px tracking."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "All button labels; Inter 600 at 12.5px."
+      },
+      "eyebrow": {
+        "displayName": "Eyebrow",
+        "purpose": "Table headers, severity chips, nav badges; 10.5px 600."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Logs, CVEs, hosts, ports, targets, timestamps."
+      },
+      "boot": {
+        "displayName": "Boot Display",
+        "purpose": "Boot-layer title and protocol labels; spaced monospace caps."
+      },
+      "field": {
+        "displayName": "Field",
+        "purpose": "Inputs and selects; Inter 13.5px."
+      },
+      "nav": {
+        "displayName": "Navigation",
+        "purpose": "Sidebar items; Inter 13.5px 600."
+      }
+    },
+    "shadows": [
+      {
+        "name": "rest",
+        "value": "0 1px 2px 0 rgb(0 0 0 / .05)",
+        "purpose": "Panels, cards, stat cards, and buttons at rest."
+      },
+      {
+        "name": "lift",
+        "value": "0 4px 14px 0 rgb(0 0 0 / .10)",
+        "purpose": "Hovered panels, cards, and primary buttons."
+      },
+      {
+        "name": "overlay",
+        "value": "0 8px 30px 0 rgb(0 0 0 / .12)",
+        "purpose": "Toasts and floating surfaces."
+      },
+      {
+        "name": "modal",
+        "value": "0 20px 60px rgba(0, 0, 0, .15)",
+        "purpose": "Dialog boxes above a 40% black scrim."
+      },
+      {
+        "name": "topbar",
+        "value": "0 1px 4px rgba(0, 0, 0, .06)",
+        "purpose": "Persistent topbar chrome."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-hover",
+        "value": "150ms ease",
+        "purpose": "Default hover and border transitions."
+      },
+      {
+        "name": "state-press",
+        "value": "50ms ease",
+        "purpose": "Button active scale."
+      },
+      {
+        "name": "progress",
+        "value": "400ms ease",
+        "purpose": "Progress bar width changes."
+      },
+      {
+        "name": "boot-exit",
+        "value": "650ms ease",
+        "purpose": "Boot overlay opacity and translate exit."
+      },
+      {
+        "name": "status-pulse",
+        "value": "2s ease-in-out infinite",
+        "purpose": "Live status dot pulse."
+      },
+      {
+        "name": "boot-hex-pulse",
+        "value": "2.6s ease-in-out infinite",
+        "purpose": "Boot hexagon glow pulse."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "layout",
+        "value": "1200px"
+      },
+      {
+        "name": "compact",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single command action in a view; Signal Blue fill with a one-step lift.",
+      "html": "<button class=\"ds-btn-primary\">新建扫描</button>",
+      "css": ".ds-btn-primary{font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:600;letter-spacing:.3px;line-height:1.2;color:#fff;background:var(--accent,#006FEE);border:1px solid transparent;border-radius:12px;padding:8px 14px;box-shadow:0 1px 2px 0 rgb(0 0 0/.05);cursor:pointer;transition:background .15s,box-shadow .15s,transform .05s}.ds-btn-primary:hover{background:var(--accent-hover,#0055BB);box-shadow:0 4px 14px 0 rgb(0 0 0/.10);transform:translateY(-1px)}.ds-btn-primary:active{transform:scale(.98)}.ds-btn-primary:focus-visible{outline:2px solid rgb(0 111 238/.45);outline-offset:1px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Neutral companion action; white fill with a hairline border.",
+      "html": "<button class=\"ds-btn-secondary\">导出报告</button>",
+      "css": ".ds-btn-secondary{font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:600;letter-spacing:.3px;line-height:1.2;color:var(--text1,#11181C);background:var(--bg1,#FFFFFF);border:1px solid var(--border,#E4E7EC);border-radius:12px;padding:8px 14px;box-shadow:0 1px 2px 0 rgb(0 0 0/.05);cursor:pointer;transition:background .15s,box-shadow .15s}.ds-btn-secondary:hover{background:var(--bg2,#F4F4F5);box-shadow:0 4px 14px 0 rgb(0 0 0/.10)}.ds-btn-secondary:focus-visible{outline:2px solid rgb(0 111 238/.45);outline-offset:1px}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Destructive action; tinted crimson, never a solid red fill.",
+      "html": "<button class=\"ds-btn-danger\">删除项目</button>",
+      "css": ".ds-btn-danger{font-family:Inter,system-ui,sans-serif;font-size:12.5px;font-weight:600;letter-spacing:.3px;line-height:1.2;color:var(--danger,#F31260);background:rgba(243,18,96,.08);border:1px solid rgba(243,18,96,.2);border-radius:12px;padding:8px 14px;cursor:pointer;transition:background .15s,box-shadow .15s}.ds-btn-danger:hover{background:rgba(243,18,96,.15);box-shadow:0 4px 14px 0 rgb(0 0 0/.10)}.ds-btn-danger:focus-visible{outline:2px solid rgb(243 18 96/.35);outline-offset:1px}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Fog-filled field with a 12px radius and a blue focus ring.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">目标</span><input class=\"ds-input\" value=\"10.10.20.0/24\"/></label>",
+      "css": ".ds-field{display:block;font-family:Inter,system-ui,sans-serif}.ds-field-label{display:block;font-size:11.5px;line-height:1.5;letter-spacing:.8px;text-transform:uppercase;color:#71717A;margin-bottom:5px}.ds-input{width:100%;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;font-size:13.5px;color:#11181C;background:#F4F4F5;border:1px solid #E4E7EC;border-radius:12px;padding:8px 12px;outline:none;transition:border-color .12s,box-shadow .12s}.ds-input::placeholder{color:#71717A}.ds-input:focus{border-color:#006FEE;box-shadow:0 0 0 3px rgb(0 111 238/.15)}"
+    },
+    {
+      "name": "Severity Chip — Critical",
+      "kind": "chip",
+      "refersTo": "severity-chip-critical",
+      "description": "Risk data as a pill; tinted fill, colored text, 1px matching border.",
+      "html": "<span class=\"ds-sev-critical\">严重</span>",
+      "css": ".ds-sev-critical{display:inline-flex;align-items:center;font-family:Inter,system-ui,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.5px;line-height:1.4;text-transform:uppercase;color:#CC2200;background:rgba(220,38,38,.12);border:1px solid rgba(220,38,38,.25);border-radius:999px;padding:2px 7px}"
+    },
+    {
+      "name": "Status Chip — Active",
+      "kind": "chip",
+      "refersTo": "status-chip-active",
+      "description": "Live state with a leading dot; green tint on a pill.",
+      "html": "<span class=\"ds-status-active\"><i></i>可用</span>",
+      "css": ".ds-status-active{display:inline-flex;align-items:center;gap:5px;font-family:Inter,system-ui,sans-serif;font-size:10.5px;font-weight:600;letter-spacing:.3px;line-height:1.4;color:#17C964;background:rgba(23,201,100,.1);border:1px solid rgba(23,201,100,.2);border-radius:999px;padding:2px 8px}.ds-status-active i{width:5px;height:5px;border-radius:50%;background:#17C964;display:block}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "The working surface: white fill, 14px radius, hairline border, ambient shadow, fog header.",
+      "html": "<section class=\"ds-panel\"><header class=\"ds-panel-head\"><span>等待扫描任务</span><span class=\"ds-panel-action\">详情 ↗</span></header><div class=\"ds-panel-body\">暂无活跃扫描</div></section>",
+      "css": ".ds-panel{font-family:Inter,system-ui,sans-serif;background:#FFFFFF;border:1px solid #E4E7EC;border-radius:14px;box-shadow:0 1px 2px 0 rgb(0 0 0/.05);overflow:hidden;transition:box-shadow .15s}.ds-panel:hover{box-shadow:0 4px 14px 0 rgb(0 0 0/.10)}.ds-panel-head{display:flex;align-items:center;justify-content:space-between;padding:11px 16px;background:#F4F4F5;border-bottom:1px solid #E4E7EC;font-size:13px;font-weight:700;color:#11181C}.ds-panel-action{font-size:11.5px;font-weight:400;color:#006FEE}.ds-panel-body{padding:16px;font-size:13px;line-height:1.7;color:#3F3F46}"
+    },
+    {
+      "name": "Active Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Selected rail item: 8% blue fill, blue text, 600 weight, 12px radius.",
+      "html": "<button class=\"ds-nav-active\"><span>总览面板</span><span class=\"ds-nav-badge\">4</span></button>",
+      "css": ".ds-nav-active{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;font-size:13.5px;font-weight:600;color:#006FEE;background:rgb(0 111 238/.08);border:1px solid transparent;border-radius:12px;padding:9px 11px;cursor:pointer}.ds-nav-badge{font-size:10px;font-weight:700;line-height:1.4;color:#006FEE;background:rgb(0 111 238/.12);border-radius:3px;padding:1px 5px}"
+    },
+    {
+      "name": "Terminal Log",
+      "kind": "custom",
+      "description": "Evidence well: Terminal Navy, JetBrains Mono, colored level tags.",
+      "html": "<div class=\"ds-terminal\"><div class=\"ds-log\"><span class=\"ds-ts\">21:03:02</span><span class=\"ds-tag ds-warn\">[WARN]</span><span class=\"ds-msg\">Nuclei 命中 CVE-2021-44228</span></div><div class=\"ds-log\"><span class=\"ds-ts\">21:03:44</span><span class=\"ds-tag ds-ok\">[OK]</span><span class=\"ds-msg\">扫描完成：2 台主机，8 个漏洞</span></div></div>",
+      "css": ".ds-terminal{font-family:\"JetBrains Mono\",Consolas,monospace;font-size:13px;line-height:1.7;color:#C8D8F0;background:#1A2540;border-radius:6px;padding:12px 16px;max-height:220px;overflow:auto}.ds-log{display:flex;gap:8px;align-items:baseline}.ds-ts{color:#4A6080;flex-shrink:0}.ds-tag{flex-shrink:0;font-weight:700}.ds-warn{color:#F59E0B}.ds-ok{color:#22C55E}.ds-msg{color:#90B0D0;word-break:break-all}"
+    },
+    {
+      "name": "Boot Verification Step",
+      "kind": "custom",
+      "description": "The airlock ritual: a bordered row on the green CRT field; active gets a phosphor border and glow.",
+      "html": "<button class=\"ds-boot-step\"><span class=\"ds-boot-mark\">▶</span>授权声明确认 — 本平台仅供已获授权的渗透测试使用</button>",
+      "css": ".ds-boot-step{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;font-family:Consolas,\"JetBrains Mono\",monospace;font-size:13.5px;line-height:1.9;text-align:left;color:#D9FFF0;background:rgba(14,30,24,.6);border:1px solid #5EF0AE;border-radius:6px;padding:10px 14px;cursor:pointer;box-shadow:0 0 14px rgba(94,240,174,.22)}.ds-boot-mark{width:14px;text-align:center;color:#5EF0AE;flex-shrink:0}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Lit Watch Floor",
+    "overview": "LinkSec is a watch floor lit for long shifts. The canvas is paper-gray, the working surfaces are white, and thin hairline borders keep dozens of instruments legible at once. Nothing in the console is theatrical: the density is high, the type is small and steady, and Syne is reserved for the few numbers an operator needs to read across the room. This is an instrument panel, not a command-and-control fantasy.\n\nColor is functional. Signal Blue marks command and selection; violet belongs to AI; amber, crimson, and green are risk data. The single dark surface inside the application is the Terminal Navy log well, where evidence is read as monospace text. Everything else stays in daylight so that findings, not chrome, carry the weight.\n\nThe boot layer is the exception and the threshold: a phosphor-green CRT airlock with a radial green-black field, a 34px grid, drifting particles, scanlines, and a three-step authorization ritual. It is deliberately a different world from the console. The drama happens at the door, then gives way to the lit floor.",
+    "keyCharacteristics": [
+      "Paper-gray canvas (#FAFAFA) with white surfaces, 1px hairlines, and ambient shadows.",
+      "Signal Blue for command; severity hues for data; no decorative saturation.",
+      "Syne 800 for display numbers, Inter for working text, JetBrains Mono for evidence.",
+      "12–14px radii, 8px small controls, pill-shaped badges.",
+      "Dense desktop console: 52px topbar, 236px left rail, 24px gutters.",
+      "A separate phosphor-green boot world that never leaks into application screens."
+    ],
+    "rules": [
+      {
+        "name": "The Signal Blue Rule",
+        "body": "Blue is command, not atmosphere. Use it for one primary action per view, the active navigation item, and focus rings; do not wash panels or empty space in it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Severity Is Data Rule",
+        "body": "Saturation belongs to risk levels and state. If a color is not saying \"act\", \"caution\", \"danger\", \"healthy\", or \"AI\", it stays neutral.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Worlds Rule",
+        "body": "Phosphor green, CRT grid, particles, and scanlines belong to the boot layer only. Application screens never inherit them.",
+        "section": "colors"
+      },
+      {
+        "name": "The Syne Numbers Rule",
+        "body": "Syne is for page titles, KPI values, the risk score, modal titles, and the logo. Never set body copy, table rows, or long Chinese labels in Syne.",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono Evidence Rule",
+        "body": "JetBrains Mono is for evidence: logs, CVEs, hosts, ports, targets, and timestamps. Do not set interface prose in mono just to look technical.",
+        "section": "typography"
+      },
+      {
+        "name": "The Dense But Legible Rule",
+        "body": "Tables sit at 12.5px and labels at 11.5px; 10.5px is the floor for eyebrows and chips. Never trade legibility for extra density below that.",
+        "section": "typography"
+      },
+      {
+        "name": "The Desk Rule",
+        "body": "Design for a desk at 1200px and wider. If a layout only works below 900px, it is out of scope for this console.",
+        "section": "layout"
+      },
+      {
+        "name": "The Hairline First Rule",
+        "body": "A surface is a white fill plus a 1px Hairline border. If the border is removed, the shadow alone must not be the only edge.",
+        "section": "elevation"
+      },
+      {
+        "name": "The One-Step Lift Rule",
+        "body": "Hover raises a surface by exactly one shadow step and, for cards, 1px of translate. Do not stack multiple shadows or add glow on hover.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Instrument Radius Rule",
+        "body": "Corners live at 8, 12, or 14px; badges are pills. No 0px panels, no 24px blobs, no mixed corner families within one surface.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do start every screen on Paper (#FAFAFA) with white surfaces and Hairline (#E4E7EC) borders.",
+      "Do use Signal Blue (#006FEE) for one primary action per view, the active nav item, and focus rings.",
+      "Do set page titles at 24px Syne 800 with -0.5px tracking, and KPI values at 28px Syne 800.",
+      "Do keep tables at 12.5px with 10.5px uppercase headers and 11px 15px cell padding.",
+      "Do use 12–14px radii and the one-step shadow lift for every interactive surface.",
+      "Do reserve the phosphor-green CRT world for the boot and authorization layer.",
+      "Do translate status and audit enums into Chinese labels before rendering them.",
+      "Do keep the version label synchronized between the boot protocol line and the topbar badge."
+    ],
+    "donts": [
+      "Don't paint application pages with the boot layer's green, black gradients, or scanlines.",
+      "Don't use pure black or neon glows in the console; Terminal Navy (#1A2540) is the only dark surface.",
+      "Don't expose raw enum values such as `verified`, `building`, `auth_login`, or `EXPLOITED` in user-facing chips.",
+      "Don't let three or four action labels wrap vertically inside a 300px card; use an overflow menu or a wider card.",
+      "Don't repeat a section label as its only navigation item (\"渗透工具 → 工具巡检\").",
+      "Don't add a second in-app theme or dark mode; the system is one light console plus one boot threshold.",
+      "Don't rely on public CDN fonts or icons for self-hosted deployments; bundle them with the release.",
+      "Don't ship the current watermarked logo PNG as final brand art; replace it with the clean production asset before external use.",
+      "Don't treat the console as phone-ready; the fixed rail and dense tables are a desktop instrument."
+    ]
+  }
+}
