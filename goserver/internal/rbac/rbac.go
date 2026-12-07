@@ -145,6 +145,19 @@ func (m *Manager) Secret() string { return string(m.secret) }
 // BindAuth 绑定 auth_enabled 读取器。
 func (m *Manager) BindAuth(getter func() bool) { m.authGetter = getter }
 
+// AuthEnabled 报告登录保护是否开启（治理门据此决定匿名身份语义）。
+func (m *Manager) AuthEnabled() bool { return m.authEnabled() }
+
+// Authenticate 解析调用者身份，但不写响应（治理门在鉴权门前裁决受治理路由）。
+// 内部服务身份由上游中间件注入；未登录返回 nil。
+func (m *Manager) Authenticate(r *http.Request) *model.User {
+	if u := CurrentUser(r); u != nil {
+		return u
+	}
+	// 登录保护关闭时也解析 token：审批中心仍需要身份才能做职责分离。
+	return m.Resolve(bearer(r))
+}
+
 func (m *Manager) authEnabled() bool {
 	if m.authGetter == nil {
 		return true
@@ -404,6 +417,11 @@ func (m *Manager) Gate(next http.Handler) http.Handler {
 			return
 		}
 		if !m.authEnabled() {
+			// 不强制登录，但携带有效 token 时仍注入身份：
+			// 否则「关闭登录保护 + 开启审批」会让审批单无人可批。
+			if u := m.Resolve(bearer(r)); u != nil {
+				r = withUser(r, u)
+			}
 			next.ServeHTTP(w, r)
 			return
 		}

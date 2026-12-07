@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"linksec/goserver/internal/config"
+	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/mcpclient"
 	"linksec/goserver/internal/model"
 	"linksec/goserver/internal/rbac"
@@ -28,14 +29,18 @@ import (
 
 // Server 应用服务器：内存态（与 Python 版结构对应）+ 存储后端写穿。
 type Server struct {
-	cfg     *config.Config
-	store   store.Backend
-	rbac    *rbac.Manager
-	engine  *scanner.Engine
+	cfg      *config.Config
+	store    store.Backend
+	rbac     *rbac.Manager
+	engine   *scanner.Engine
+	gov      *gov.Governor
+	runner   gov.Runner
 	settings model.Settings
-	audit   []map[string]any
-	mu      sync.Mutex
-	started time.Time
+	audit    []map[string]any
+	mu       sync.Mutex
+	// approvalMu 串行化审批状态迁移（pending → executing → executed/failed）。
+	approvalMu sync.Mutex
+	started    time.Time
 
 	// KV 单元（对齐 Python 内存字典单元）
 	projects      *kvUnit
@@ -70,7 +75,7 @@ func New(cfg *config.Config) (*Server, error) {
 	s := &Server{
 		cfg: cfg, store: backend, engine: scanner.NewEngine(),
 		settings: model.Settings{}, audit: []map[string]any{},
-		started: time.Now(),
+		started:  time.Now(),
 		projects: newKVUnit(), chains: newKVUnit(), knowledge: newKVUnit(),
 		skills: newKVUnit(), tasks: newKVUnit(), notifications: newKVUnit(),
 		approvals: newKVUnit(), c2: newKVUnit(), webshells: newKVUnit(),
@@ -143,6 +148,12 @@ func New(cfg *config.Config) (*Server, error) {
 		b, _ := s.settings["auth_enabled"].(bool)
 		return b
 	})
+
+	// 治理模块：动作目录 + 决策点 + 执行器注册表。终端执行经 Runner 接缝，
+	// 生产使用带超时的 ShellRunner，测试注入假实现，不会跑真实命令。
+	s.runner = gov.ShellRunner{Timeout: 30 * time.Second}
+	s.setupGovernance()
+	s.reconcileApprovals()
 
 	// v4.3.0（M2）：外部 MCP 客户端（无配置时退化为空实现）
 	mcpMgr, err := mcpclient.New(mcpclient.DefaultPath())
@@ -221,7 +232,7 @@ func (s *Server) Audit(event, detail string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.audit = append([]map[string]any{{
-		"id": fmt.Sprintf("%x", time.Now().UnixNano()),
+		"id":    fmt.Sprintf("%x", time.Now().UnixNano()),
 		"event": event, "detail": detail,
 		"created_at": time.Now().Format("2006-01-02T15:04:05"),
 	}}, s.audit...)
@@ -232,68 +243,72 @@ func (s *Server) Audit(event, detail string) {
 
 // Handler 路由装配。
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
+	router := s.gov.Router()
 
-	mux.HandleFunc("GET /api/health", s.handleHealth)
-	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
-	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
-	mux.HandleFunc("POST /api/auth/password", s.handleChangePassword)
+	router.HandleFunc("GET /api/health", s.handleHealth)
+	router.HandleFunc("POST /api/auth/login", s.handleLogin)
+	router.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	router.HandleFunc("POST /api/auth/password", s.handleChangePassword)
 
-	mux.HandleFunc("GET /api/users", s.handleListUsers)
-	mux.HandleFunc("POST /api/users", s.handleCreateUser)
-	mux.HandleFunc("DELETE /api/users/{username}", s.handleDeleteUser)
+	router.HandleFunc("GET /api/users", s.handleListUsers)
+	router.HandleFunc("POST /api/users", s.handleCreateUser)
+	router.HandleFunc("DELETE /api/users/{username}", s.handleDeleteUser)
 
-	mux.HandleFunc("GET /api/roles", s.handleListRoles)
-	mux.HandleFunc("GET /api/roles/catalog", s.handleRolesCatalog)
-	mux.HandleFunc("POST /api/roles", s.handleCreateRole)
-	mux.HandleFunc("PUT /api/roles/{rid}", s.handleUpdateRole)
-	mux.HandleFunc("DELETE /api/roles/{rid}", s.handleDeleteRole)
+	router.HandleFunc("GET /api/roles", s.handleListRoles)
+	router.HandleFunc("GET /api/roles/catalog", s.handleRolesCatalog)
+	router.HandleFunc("POST /api/roles", s.handleCreateRole)
+	router.HandleFunc("PUT /api/roles/{rid}", s.handleUpdateRole)
+	router.HandleFunc("DELETE /api/roles/{rid}", s.handleDeleteRole)
 
-	mux.HandleFunc("GET /api/settings", s.handleGetSettings)
-	mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
+	router.HandleFunc("GET /api/settings", s.handleGetSettings)
+	router.HandleFunc("PUT /api/settings", s.handlePutSettings)
 
-	mux.HandleFunc("GET /api/scans", s.handleListScans)
-	mux.HandleFunc("POST /api/scans", s.handleCreateScan)
-	mux.HandleFunc("GET /api/scans/{sid}", s.handleGetScan)
-	mux.HandleFunc("GET /api/scans/{sid}/stream", s.handleScanStream)
-	mux.HandleFunc("POST /api/scans/{sid}/stop", s.handleStopScan)
+	router.HandleFunc("GET /api/scans", s.handleListScans)
+	router.HandleFunc("POST /api/scans", s.handleCreateScan)
+	router.HandleFunc("GET /api/scans/{sid}", s.handleGetScan)
+	router.HandleFunc("GET /api/scans/{sid}/stream", s.handleScanStream)
+	router.HandleFunc("POST /api/scans/{sid}/stop", s.handleStopScan)
 
-	mux.HandleFunc("GET /api/vulnerabilities", s.handleListVulns)
-	mux.HandleFunc("GET /api/vulnerabilities/{vid}", s.handleGetVuln)
-	mux.HandleFunc("POST /api/vulnerabilities/{vid}/status", s.handleVulnStatus)
-	mux.HandleFunc("GET /api/dashboard", s.handleDashboard)
+	router.HandleFunc("GET /api/vulnerabilities", s.handleListVulns)
+	router.HandleFunc("GET /api/vulnerabilities/{vid}", s.handleGetVuln)
+	router.HandleFunc("POST /api/vulnerabilities/{vid}/status", s.handleVulnStatus)
+	router.HandleFunc("GET /api/dashboard", s.handleDashboard)
 
 	// v4.0 P1：扩展模块路由（与 Python 版契约对齐）
-	s.registerProjects(mux)
-	s.registerChains(mux)
-	s.registerKnowledgeSkills(mux)
-	s.registerTasksNotifications(mux)
-	s.registerC2(mux)
-	s.registerAssets(mux)
-	s.registerBots(mux)
-	s.registerApprovals(mux)
-	s.registerAgents(mux)
-	s.registerTools(mux)
-	s.registerCodeAudit(mux)
-	s.registerAI(mux)
-	mux.HandleFunc("GET /api/auth/me", s.handleAuthMe)
-	mux.HandleFunc("GET /api/audit", s.handleListAudit)
-	mux.HandleFunc("GET /api/storage/info", s.handleStorageInfo)
+	s.registerProjects(router)
+	s.registerChains(router)
+	s.registerKnowledgeSkills(router)
+	s.registerTasksNotifications(router)
+	s.registerC2(router)
+	s.registerAssets(router)
+	s.registerBots(router)
+	s.registerApprovals(router)
+	s.registerAgents(router)
+	s.registerTools(router)
+	s.registerCodeAudit(router)
+	s.registerAI(router)
+	router.HandleFunc("GET /api/auth/me", s.handleAuthMe)
+	router.HandleFunc("GET /api/audit", s.handleListAudit)
+	router.HandleFunc("GET /api/storage/info", s.handleStorageInfo)
 
 	// 静态前端（可选）
 	if s.cfg.StaticDir != "" {
 		if _, err := os.Stat(s.cfg.StaticDir); err == nil {
-			mux.Handle("/", http.FileServer(http.Dir(s.cfg.StaticDir)))
+			router.Handle("/", http.FileServer(http.Dir(s.cfg.StaticDir)))
 		}
 	}
 
-	mux.HandleFunc("GET /api/tools", s.handleListAgentTools)
-	mux.HandleFunc("POST /api/tools/call", s.handleToolsCall)
+	router.HandleFunc("GET /api/tools", s.handleListAgentTools)
+	router.HandleFunc("POST /api/tools/call", s.handleToolsCall)
 
-	var h http.Handler = mux
-	h = s.cors(h)
+	// 非受治理路由：RBAC 鉴权门 + ServeMux。
+	// 受治理路由：治理门在鉴权门之前识别，身份 / 权限 / 能力开关 / 危险命令 /
+	// 审批全部由同一个决策点裁决，命中后直达 handler（不经过 mux，也不回环）。
+	var h http.Handler = router
 	h = s.rbac.Gate(h)
-	// internalAuth 必须在最外层：先注入内部服务身份，再进入鉴权门
+	h = router.Gate(h)
+	h = s.cors(h)
+	// internalAuth 必须在最外层：先注入内部服务身份，再进入治理 / 鉴权门。
 	h = s.internalAuth(h)
 	return h
 }

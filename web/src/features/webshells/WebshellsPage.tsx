@@ -179,7 +179,7 @@ export function WebshellsPage() {
       if (outcome.kind === "pending") {
         setExecTarget(null);
         toast.info("已提交审批", {
-          description: `执行请求已提交审批，批准后系统将回放执行（审批单 ${outcome.approvalId}）。`,
+          description: `执行请求已提交审批，批准后系统将直接执行（审批单 ${outcome.approvalId}）。`,
         });
         void refreshBadges();
         return;
@@ -314,7 +314,7 @@ export function WebshellsPage() {
         <div className="space-y-1">
           <p>执行结果为演示输出：后端仅登记命令，真实执行需目标 WebShell 侧配合，平台不直连目标。</p>
           {settings.approval_mode ? (
-            <p className="text-muted">审批模式已开启：执行操作需管理员审批后由系统回放。</p>
+            <p className="text-muted">审批模式已开启：执行操作需管理员审批后由系统直接执行。</p>
           ) : null}
         </div>
       </div>

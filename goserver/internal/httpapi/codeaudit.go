@@ -7,14 +7,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"linksec/goserver/internal/gov"
 )
 
 // ── 自然语言源码审计（移植 ocr-agent 编排模式）──────────────────────
-func (s *Server) registerCodeAudit(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/code-audit/plan", s.handleCodeAuditPlan)
-	mux.HandleFunc("POST /api/code-audit/jobs", s.handleCodeAuditCreate)
-	mux.HandleFunc("GET /api/code-audit/jobs", s.handleCodeAuditList)
-	mux.HandleFunc("GET /api/code-audit/jobs/{jid}", s.handleCodeAuditGet)
+func (s *Server) registerCodeAudit(r *gov.Router) {
+	r.HandleFunc("POST /api/code-audit/plan", s.handleCodeAuditPlan)
+	r.HandleFunc("POST /api/code-audit/jobs", s.handleCodeAuditCreate)
+	r.HandleFunc("GET /api/code-audit/jobs", s.handleCodeAuditList)
+	r.HandleFunc("GET /api/code-audit/jobs/{jid}", s.handleCodeAuditGet)
 }
 
 func dirTree(repoPath string, maxDepth, maxLines int) string {

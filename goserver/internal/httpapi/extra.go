@@ -338,18 +338,6 @@ func (s *Server) handleSkillOps(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handleSkillExecute(w http.ResponseWriter, r *http.Request) {
-	sid := pathValue(r, "sid")
-	var k map[string]any
-	if !s.skills.get(sid, &k) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	// 高危操作审批门（对齐 Python HIGH_RISK_RULES 的技能包执行）
-	s.Audit("skill_execute", "执行技能 "+orStr(k["name"], sid))
-	writeJSON(w, 200, map[string]any{"ok": true, "skill": sid})
-}
-
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.tasks.list())
 }

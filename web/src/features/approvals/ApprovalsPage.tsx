@@ -36,7 +36,6 @@ interface Approval {
   decided_at?: string | null;
   result?: unknown;
   http_status?: number | null;
-  exec_key?: string | null;
 }
 
 const TABS = [
@@ -110,11 +109,11 @@ export function ApprovalsPage() {
         toast.success("已拒绝该操作");
       } else if (result.status === "executed") {
         toast.success("已批准并执行完成", {
-          description: result.http_status ? `回放 HTTP ${result.http_status}` : undefined,
+          description: result.http_status ? `执行 HTTP ${result.http_status}` : undefined,
         });
       } else if (result.status === "failed") {
         toast.danger("执行失败，请查看审批单结果", {
-          description: result.http_status ? `回放 HTTP ${result.http_status}` : undefined,
+          description: result.http_status ? `执行 HTTP ${result.http_status}` : undefined,
         });
       } else {
         toast.info("审批已处理", { description: `当前状态：${result.status ?? "—"}` });
@@ -332,7 +331,7 @@ export function ApprovalsPage() {
                   value: detailTarget.decided_at ? fmtDateTime(detailTarget.decided_at) : "—",
                 },
                 {
-                  label: "回放状态码",
+                  label: "执行状态码",
                   value: detailTarget.http_status ? String(detailTarget.http_status) : "—",
                 },
                 {
@@ -366,7 +365,7 @@ export function ApprovalsPage() {
               <br />
               路径：<Mono>{approveTarget.method || "—"}</Mono> <Mono>{approveTarget.path || "—"}</Mono>
               <br />
-              批准后系统将以你的身份立即回放执行该请求，执行结果写入审批单与审计日志。
+              批准后系统将以你的身份立即执行该动作（进程内直接调用，不经过 HTTP 回放），执行结果写入审批单与审计日志。
             </>
           ) : (
             "—"

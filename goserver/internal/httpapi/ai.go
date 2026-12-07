@@ -5,20 +5,21 @@ import (
 	"net/http"
 	"strings"
 
+	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/report"
 )
 
 // ── AI 分析 / 报告 / 编排 / agent / token 台账 ────────────────────────
-func (s *Server) registerAI(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/ai/analyze", s.handleAIAnalyze)
-	mux.HandleFunc("POST /api/ai/report/{scan_id}", s.handleAIGenerateReport)
-	mux.HandleFunc("GET /api/ai/report/{scan_id}/preview", s.handleAIReportPreview)
-	mux.HandleFunc("GET /api/ai/report/{scan_id}/export", s.handleAIReportExport)
-	mux.HandleFunc("POST /api/ai/orchestrate", s.handleAIOrchestrate)
-	mux.HandleFunc("POST /api/ai/agent", s.handleAIAgent)
-	mux.HandleFunc("GET /api/ai/tokens", s.handleAITokens)
-	mux.HandleFunc("GET /api/ai/tokens/stats", s.handleAITokenStats)
-	mux.HandleFunc("GET /api/ai/tokens/{scope_id}", s.handleAITokenDetail)
+func (s *Server) registerAI(r *gov.Router) {
+	r.HandleFunc("POST /api/ai/analyze", s.handleAIAnalyze)
+	r.HandleFunc("POST /api/ai/report/{scan_id}", s.handleAIGenerateReport)
+	r.HandleFunc("GET /api/ai/report/{scan_id}/preview", s.handleAIReportPreview)
+	r.HandleFunc("GET /api/ai/report/{scan_id}/export", s.handleAIReportExport)
+	r.HandleFunc("POST /api/ai/orchestrate", s.handleAIOrchestrate)
+	r.HandleFunc("POST /api/ai/agent", s.handleAIAgent)
+	r.HandleFunc("GET /api/ai/tokens", s.handleAITokens)
+	r.HandleFunc("GET /api/ai/tokens/stats", s.handleAITokenStats)
+	r.HandleFunc("GET /api/ai/tokens/{scope_id}", s.handleAITokenDetail)
 }
 
 // mockAnalyze 关键词分析（对齐 Python _mock_analyze 风格）。

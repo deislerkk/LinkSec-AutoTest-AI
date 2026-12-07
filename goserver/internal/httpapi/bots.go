@@ -1,22 +1,21 @@
 package httpapi
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
+
+	"linksec/goserver/internal/gov"
 )
 
 // ── 机器人 / 审批 ───────────────────────────────────────────────────
-func (s *Server) registerBots(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/bots/types", s.handleBotsTypes)
-	mux.HandleFunc("GET /api/bots/channels", s.handleListBots)
-	mux.HandleFunc("POST /api/bots/channels", s.handleCreateBot)
-	mux.HandleFunc("PUT /api/bots/channels/{cid}", s.handleBotOps)
-	mux.HandleFunc("DELETE /api/bots/channels/{cid}", s.handleBotOps)
-	mux.HandleFunc("POST /api/bots/channels/{cid}/test", s.handleBotTest)
-	mux.HandleFunc("POST /api/bots/send", s.handleBotSend)
+func (s *Server) registerBots(r *gov.Router) {
+	r.HandleFunc("GET /api/bots/types", s.handleBotsTypes)
+	r.HandleFunc("GET /api/bots/channels", s.handleListBots)
+	r.HandleFunc("POST /api/bots/channels", s.handleCreateBot)
+	r.HandleFunc("PUT /api/bots/channels/{cid}", s.handleBotOps)
+	r.HandleFunc("DELETE /api/bots/channels/{cid}", s.handleBotOps)
+	r.HandleFunc("POST /api/bots/channels/{cid}/test", s.handleBotTest)
+	r.HandleFunc("POST /api/bots/send", s.handleBotSend)
 }
 
 func (s *Server) handleBotsTypes(w http.ResponseWriter, r *http.Request) {
@@ -113,11 +112,11 @@ func (s *Server) handleBotSend(w http.ResponseWriter, r *http.Request) {
 }
 
 // ── 审批中心 ───────────────────────────────────────────────────────
-func (s *Server) registerApprovals(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/approvals", s.handleListApprovals)
-	mux.HandleFunc("GET /api/approvals/{aid}", s.handleGetApproval)
-	mux.HandleFunc("POST /api/approvals/{aid}/approve", s.handleApprovalApprove)
-	mux.HandleFunc("POST /api/approvals/{aid}/deny", s.handleApprovalDeny)
+func (s *Server) registerApprovals(r *gov.Router) {
+	r.HandleFunc("GET /api/approvals", s.handleListApprovals)
+	r.HandleFunc("GET /api/approvals/{aid}", s.handleGetApproval)
+	r.HandleFunc("POST /api/approvals/{aid}/approve", s.handleApprovalApprove)
+	r.HandleFunc("POST /api/approvals/{aid}/deny", s.handleApprovalDeny)
 }
 
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
@@ -136,80 +135,68 @@ func (s *Server) handleGetApproval(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.approvals.get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	u := currentUser(r)
 	if u == nil {
 		writeJSON(w, 401, map[string]any{"error": "未登录"})
 		return
 	}
-	// v4.2.0（F3/F9）：审批人角色门控（仅管理员）+ 职责分离（不能自批）
+	// v4.2.0（F3）：审批人角色门控（仅管理员）
 	if u.Role != "admin" {
 		writeJSON(w, 403, map[string]any{"error": "仅管理员可审批高危操作（角色门控）"})
 		return
 	}
+
+	// 在同一把锁内完成 pending → executing 的状态迁移，避免并发重复执行。
+	s.approvalMu.Lock()
+	var a map[string]any
+	if !s.approvals.get(aid, &a) {
+		s.approvalMu.Unlock()
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		return
+	}
 	if orStr(a["requester"], "") == u.Username {
+		s.approvalMu.Unlock()
 		writeJSON(w, 403, map[string]any{"error": "不能审批自己提交的申请（职责分离）"})
 		return
 	}
 	if a["status"] != "pending" {
+		s.approvalMu.Unlock()
 		writeJSON(w, 400, map[string]any{"error": "审批单已处理"})
 		return
 	}
-	a["status"] = "approved"
+	a["status"] = "executing"
 	a["decided_by"] = u.Username
 	a["decided_at"] = nowISO()
-
-	// v4.2.0（F8）：审批通过后回放执行（一次性 exec_key 窗口，以审批人身份重放原始请求）
-	execKey := genID() + genID()
-	a["exec_key"] = execKey
-	a["status"] = "executing"
 	s.approvals.put(aid, a)
+	s.approvalMu.Unlock()
 
-	method := orStr(a["method"], "POST")
-	target := orStr(a["path"], "")
-	body, _ := a["json_body"].(json.RawMessage)
-	if len(body) == 0 {
-		body = json.RawMessage("{}")
-	}
-	query := ""
-	if qs := orStr(a["query_string"], ""); qs != "" {
-		query = "?" + qs
-	}
-	req := httptest.NewRequest(method, target+query, bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Approval-Exec", execKey)
-	// 以审批人身份回放：转发审批人的 Bearer token
-	req.Header.Set("Authorization", "Bearer "+bearerToken(r))
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, req)
+	// 治理执行：直接调用领域执行器（不构造 HTTP 请求、不回环、不信任客户端头）。
+	// 执行前用同一个 Decide 复核权限 / 能力开关 / 危险命令。
+	code, label, result := s.executeApproved(r.Context(), a, u)
 
-	if rec.Code < 400 {
+	s.approvalMu.Lock()
+	a["http_status"] = code
+	if label == "executed" {
 		a["status"] = "executed"
 		a["result"] = "executed"
-		a["http_status"] = rec.Code
+		if result != nil {
+			a["exec_result"] = result
+		}
 	} else {
 		a["status"] = "failed"
-		a["result"] = "failed"
-		a["http_status"] = rec.Code
+		a["result"] = label
 	}
-	a["exec_key"] = nil
 	s.approvals.put(aid, a)
-	s.Audit("approval_approve", "审批单 "+aid+" 已通过并回放执行："+fmt.Sprint(a["status"]))
+	s.approvalMu.Unlock()
+
+	s.Audit("approval_approve", "审批单 "+aid+" 已通过（执行："+fmt.Sprint(a["status"])+"）")
+	s.Audit("approval_exec", "审批单 "+aid+" 执行结果："+label)
 	s.Persist()
 	writeJSON(w, 200, a)
 }
 
 func (s *Server) handleApprovalDeny(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.approvals.get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	u := currentUser(r)
 	if u == nil {
 		writeJSON(w, 401, map[string]any{"error": "未登录"})
@@ -218,6 +205,13 @@ func (s *Server) handleApprovalDeny(w http.ResponseWriter, r *http.Request) {
 	// v4.2.0（F3）：驳回同样限管理员
 	if u.Role != "admin" {
 		writeJSON(w, 403, map[string]any{"error": "仅管理员可处理高危操作审批（角色门控）"})
+		return
+	}
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+	var a map[string]any
+	if !s.approvals.get(aid, &a) {
+		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
 	if a["status"] != "pending" {

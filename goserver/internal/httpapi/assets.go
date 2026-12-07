@@ -4,31 +4,33 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"linksec/goserver/internal/gov"
 )
 
 // ── 资产管理 + 组件管理 ─────────────────────────────────────────────
-func (s *Server) registerAssets(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/assets", s.handleListAssets)
-	mux.HandleFunc("POST /api/assets", s.handleCreateAsset)
-	mux.HandleFunc("GET /api/assets/stats", s.handleAssetsStats)
-	mux.HandleFunc("POST /api/assets/import", s.handleAssetsImport)
-	mux.HandleFunc("GET /api/assets/export", s.handleAssetsExport)
-	mux.HandleFunc("POST /api/assets/merge", s.handleAssetsMerge)
-	mux.HandleFunc("GET /api/assets/{aid}", s.handleAssetOps)
-	mux.HandleFunc("PUT /api/assets/{aid}", s.handleAssetOps)
-	mux.HandleFunc("DELETE /api/assets/{aid}", s.handleAssetOps)
-	mux.HandleFunc("POST /api/assets/{aid}/link-vuln", s.handleAssetLinkVuln)
-	mux.HandleFunc("POST /api/assets/{aid}/link-scan", s.handleAssetLinkScan)
+func (s *Server) registerAssets(r *gov.Router) {
+	r.HandleFunc("GET /api/assets", s.handleListAssets)
+	r.HandleFunc("POST /api/assets", s.handleCreateAsset)
+	r.HandleFunc("GET /api/assets/stats", s.handleAssetsStats)
+	r.HandleFunc("POST /api/assets/import", s.handleAssetsImport)
+	r.HandleFunc("GET /api/assets/export", s.handleAssetsExport)
+	r.HandleFunc("POST /api/assets/merge", s.handleAssetsMerge)
+	r.HandleFunc("GET /api/assets/{aid}", s.handleAssetOps)
+	r.HandleFunc("PUT /api/assets/{aid}", s.handleAssetOps)
+	r.HandleFunc("DELETE /api/assets/{aid}", s.handleAssetOps)
+	r.HandleFunc("POST /api/assets/{aid}/link-vuln", s.handleAssetLinkVuln)
+	r.HandleFunc("POST /api/assets/{aid}/link-scan", s.handleAssetLinkScan)
 
-	mux.HandleFunc("GET /api/components", s.handleListComponents)
-	mux.HandleFunc("POST /api/components", s.handleCreateComponent)
-	mux.HandleFunc("GET /api/components/stats", s.handleComponentsStats)
-	mux.HandleFunc("POST /api/components/extract", s.handleComponentsExtract)
-	mux.HandleFunc("GET /api/components/{cid}", s.handleComponentOps)
-	mux.HandleFunc("PUT /api/components/{cid}", s.handleComponentOps)
-	mux.HandleFunc("DELETE /api/components/{cid}", s.handleComponentOps)
-	mux.HandleFunc("GET /api/components/{cid}/vulns", s.handleComponentVulns)
-	mux.HandleFunc("POST /api/components/{cid}/vulns", s.handleComponentVulns)
+	r.HandleFunc("GET /api/components", s.handleListComponents)
+	r.HandleFunc("POST /api/components", s.handleCreateComponent)
+	r.HandleFunc("GET /api/components/stats", s.handleComponentsStats)
+	r.HandleFunc("POST /api/components/extract", s.handleComponentsExtract)
+	r.HandleFunc("GET /api/components/{cid}", s.handleComponentOps)
+	r.HandleFunc("PUT /api/components/{cid}", s.handleComponentOps)
+	r.HandleFunc("DELETE /api/components/{cid}", s.handleComponentOps)
+	r.HandleFunc("GET /api/components/{cid}/vulns", s.handleComponentVulns)
+	r.HandleFunc("POST /api/components/{cid}/vulns", s.handleComponentVulns)
 }
 
 func (s *Server) handleListAssets(w http.ResponseWriter, r *http.Request) {

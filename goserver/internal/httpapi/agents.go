@@ -6,20 +6,22 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"linksec/goserver/internal/gov"
 )
 
 var idRe = regexp.MustCompile(`^[a-z0-9_-]{2,32}$`)
 
 // ── 智能体管理 + 工具巡检 ────────────────────────────────────────────
-func (s *Server) registerAgents(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/agents", s.handleListAgents)
-	mux.HandleFunc("POST /api/agents", s.handleCreateAgent)
-	mux.HandleFunc("PUT /api/agents/{aid}", s.handleUpdateAgent)
-	mux.HandleFunc("DELETE /api/agents/{aid}", s.handleDeleteAgent)
-	mux.HandleFunc("POST /api/agents/{aid}/toggle", s.handleToggleAgent)
-	mux.HandleFunc("POST /api/agents/{aid}/run", s.handleRunAgent)
-	mux.HandleFunc("POST /api/agents/orchestrate", s.handleOrchestrateAgents)
-	mux.HandleFunc("GET /api/agents/runs", s.handleListAgentRuns)
+func (s *Server) registerAgents(r *gov.Router) {
+	r.HandleFunc("GET /api/agents", s.handleListAgents)
+	r.HandleFunc("POST /api/agents", s.handleCreateAgent)
+	r.HandleFunc("PUT /api/agents/{aid}", s.handleUpdateAgent)
+	r.HandleFunc("DELETE /api/agents/{aid}", s.handleDeleteAgent)
+	r.HandleFunc("POST /api/agents/{aid}/toggle", s.handleToggleAgent)
+	r.HandleFunc("POST /api/agents/{aid}/run", s.handleRunAgent)
+	r.HandleFunc("POST /api/agents/orchestrate", s.handleOrchestrateAgents)
+	r.HandleFunc("GET /api/agents/runs", s.handleListAgentRuns)
 }
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
@@ -279,12 +281,12 @@ var toolDefs = map[string]struct{ Title, Apt, Go, Desc string }{
 	"curl":       {"Curl", "curl", "", "HTTP 请求与基础探测"},
 }
 
-func (s *Server) registerTools(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/tools/status", s.handleToolsStatus)
-	mux.HandleFunc("POST /api/tools/check", s.handleToolsCheck)
-	mux.HandleFunc("POST /api/tools/install", s.handleToolsInstall)
-	mux.HandleFunc("POST /api/tools/repair-all", s.handleToolsRepairAll)
-	mux.HandleFunc("GET /api/tools/install-cmd", s.handleToolsInstallCmd)
+func (s *Server) registerTools(r *gov.Router) {
+	r.HandleFunc("GET /api/tools/status", s.handleToolsStatus)
+	r.HandleFunc("POST /api/tools/check", s.handleToolsCheck)
+	r.HandleFunc("POST /api/tools/install", s.handleToolsInstall)
+	r.HandleFunc("POST /api/tools/repair-all", s.handleToolsRepairAll)
+	r.HandleFunc("GET /api/tools/install-cmd", s.handleToolsInstallCmd)
 }
 
 func execLookPath(name string) (string, error) { return exec.LookPath(name) }
