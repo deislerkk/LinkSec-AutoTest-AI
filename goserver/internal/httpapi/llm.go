@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"linksec/goserver/internal/agentloop"
 	"linksec/goserver/internal/model"
 )
 
@@ -134,6 +135,77 @@ func llmChat(cfg *llmConfig, system, prompt string, maxTokens int) (string, map[
 		"total_tokens": resp.Usage.TotalTokens, "estimated": false,
 	}
 	return text, usage
+}
+
+// llmChatTools M1-4（任务 4.2）：真实供应商带工具调用的一轮对话。
+// 请求体补 tools/tool_choice；解析 choices[0].message.tool_calls → agentloop.Reply。
+func llmChatTools(cfg *llmConfig, system string, msgs []agentloop.Message, tools []map[string]any, maxTokens int) (agentloop.Reply, agentloop.Usage, error) {
+	if cfg == nil || cfg.APIKey == "" || cfg.BaseURL == "" {
+		return agentloop.Reply{}, agentloop.Usage{}, fmt.Errorf("LLM 未配置")
+	}
+	if cfg.Thinking == "enabled" && maxTokens < 4096 {
+		maxTokens = 4096
+	}
+	payloadMsgs := []map[string]any{}
+	if system != "" {
+		payloadMsgs = append(payloadMsgs, map[string]any{"role": "system", "content": system})
+	}
+	for _, m := range msgs {
+		pm := map[string]any{"role": m.Role, "content": m.Content}
+		if len(m.ToolCalls) > 0 {
+			tcs := []map[string]any{}
+			for _, tc := range m.ToolCalls {
+				tcs = append(tcs, map[string]any{
+					"id": tc.ID, "type": "function",
+					"function": map[string]any{"name": tc.Name, "arguments": string(tc.Args)},
+				})
+			}
+			pm["tool_calls"] = tcs
+		}
+		if m.ToolCallID != "" {
+			pm["tool_call_id"] = m.ToolCallID
+		}
+		payloadMsgs = append(payloadMsgs, pm)
+	}
+	oaTools := []map[string]any{}
+	for _, t := range tools {
+		oaTools = append(oaTools, map[string]any{"type": "function", "function": map[string]any{
+			"name":        t["name"],
+			"description": t["description"],
+			"parameters":  t["parameters"],
+		}})
+	}
+	payload := map[string]any{
+		"model": cfg.Model, "max_tokens": maxTokens, "stream": false,
+		"messages": payloadMsgs, "tools": oaTools, "tool_choice": "auto",
+	}
+	if cfg.Thinking == "disabled" {
+		payload["thinking"] = map[string]any{"type": "disabled"}
+	}
+	var resp llmChatResp
+	if err := llmPostJSON(strings.TrimRight(cfg.BaseURL, "/")+"/chat/completions",
+		cfg.APIKey, payload, &resp); err != nil {
+		return agentloop.Reply{}, agentloop.Usage{}, err
+	}
+	if len(resp.Choices) == 0 {
+		return agentloop.Reply{}, agentloop.Usage{}, fmt.Errorf("LLM 空回复")
+	}
+	msg := resp.Choices[0].Message
+	reply := agentloop.Reply{Final: strings.TrimSpace(msg.Content)}
+	for _, tc := range msg.ToolCalls {
+		args := []byte(tc.Function.Arguments)
+		if len(args) == 0 {
+			args = []byte("{}")
+		}
+		reply.ToolCalls = append(reply.ToolCalls, agentloop.ToolCall{
+			ID: orStr(tc.ID, "call_0"), Name: tc.Function.Name, Args: args,
+		})
+	}
+	usage := agentloop.Usage{
+		In: resp.Usage.PromptTokens, Out: resp.Usage.CompletionTokens,
+		Model: cfg.Model, Estimated: false,
+	}
+	return reply, usage, nil
 }
 
 func llmPostJSON(u, apiKey string, payload any, out any) error {
@@ -337,7 +409,10 @@ func (s *Server) agentFactTools(a map[string]any) (upsert, record, getFacts func
 		if len(out) == 0 {
 			return "事实黑板为空"
 		}
-		return "事实黑板：\n" + strings.Join(out[:20], "\n")
+		if len(out) > 20 {
+			out = out[:20] // v4.5.0：越界修复（原 out[:20] 在 len<20 时 panic）
+		}
+		return "事实黑板：\n" + strings.Join(out, "\n")
 	}
 	return
 }

@@ -78,8 +78,9 @@ func (s *Server) resolveExternalTool(name string) (server, tool string, ok bool)
 }
 
 // handleListAgentTools GET /api/tools：内部 + 外部工具合并清单。
+// M1-2：内部工具清单以 toolinvoker.Catalog() 为唯一来源（删除第二份硬编码定义）。
 func (s *Server) handleListAgentTools(w http.ResponseWriter, r *http.Request) {
-	internal := internalToolSchemas()
+	internal := s.invoker.Catalog()
 	external := []map[string]any{} // 保证 JSON 序列化为 [] 而非 null（无 MCP 配置时外部工具为空）
 	for _, t := range s.mcp.Tools() {
 		params := t.Parameters
@@ -112,10 +113,30 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "参数错误"})
 		return
 	}
+	// M1-2（F-TOOL-1）：内部工具经 toolinvoker 统一执行（此前一律 400）
+	if s.invoker.Has(d.Name) {
+		res, err := s.invoker.Call(r.Context(), d.Name, d.Args)
+		if err != nil {
+			writeJSON(w, 400, map[string]any{"error": err.Error()})
+			return
+		}
+		s.Audit("tool_call_internal", "内部工具调用 "+d.Name)
+		s.Persist()
+		writeJSON(w, 200, map[string]any{
+			"content": res.Content, "is_error": res.IsError,
+			"meta": map[string]any{
+				"server": "internal", "tool": d.Name,
+				"args_summary":   summarizeRaw(d.Args, 200),
+				"result_summary": summarizeRaw([]byte(res.Content), 200),
+				"elapsed_ms":     res.Elapsed, "gated": false,
+			},
+		})
+		return
+	}
 	server, tool, ok := s.resolveExternalTool(d.Name)
 	if !ok {
-		// 非外部工具：本入口仅服务外部 MCP 工具
-		writeJSON(w, 400, map[string]any{"error": "未知的外部 MCP 工具：" + d.Name})
+		// 非内部也非外部：拒绝
+		writeJSON(w, 400, map[string]any{"error": "未知的工具：" + d.Name})
 		return
 	}
 	start := time.Now()

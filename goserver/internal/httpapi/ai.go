@@ -218,37 +218,7 @@ func (s *Server) handleAIOrchestrate(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAIAgent 自主智能体循环（mock：真实调用扫描引擎工具）。
-func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
-	var d struct {
-		Goal     string `json:"goal"`
-		MaxIters int    `json:"max_iters"`
-	}
-	_ = readJSON(r, &d)
-	if d.Goal == "" {
-		writeJSON(w, 400, map[string]any{"error": "目标不能为空"})
-		return
-	}
-	target := extractTarget(d.Goal)
-	profile := "full_pentest"
-	if strings.Contains(strings.ToLower(d.Goal), "web") || strings.Contains(strings.ToLower(d.Goal), "http") {
-		profile = "web_app_audit"
-	}
-	sid := s.engine.CreateScan(target, profile)
-	s.engine.RunScan(sid)
-	sc := s.engine.GetScan(sid)
-	calls := []map[string]any{{
-		"tool": "nmap_scan", "params": map[string]any{"target": target, "profile": profile},
-		"result": fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险 %.1f/10",
-			sid, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
-	}}
-	s.Audit("ai_agent", "Agent 工具循环："+truncStr(d.Goal, 60))
-	s.Persist()
-	writeJSON(w, 200, map[string]any{
-		"success": true, "iterations": 1, "tool_calls": calls,
-		"analysis": fmt.Sprintf("已完成对 %s 的 %s 扫描（真实调用扫描引擎）。建议结合漏洞管理页清单按 P0→P1→P2 分级处置。", target, profile),
-		"usage": map[string]any{"estimated": true},
-	})
-}
+// handleAIAgent 已迁移至 agentloop_wire.go（M1-4 真循环）。
 
 // ── Token 台账（对齐 token_usage.LEDGER：按任务/对话维度）────────────
 func (s *Server) recordToken(scope, scopeID, title, model string, pt, ct int, note string) {

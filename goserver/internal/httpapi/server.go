@@ -20,6 +20,7 @@ import (
 
 	"linksec/goserver/internal/config"
 	"linksec/goserver/internal/governance"
+	"linksec/goserver/internal/toolinvoker"
 	"linksec/goserver/internal/mcpclient"
 	"linksec/goserver/internal/model"
 	"linksec/goserver/internal/rbac"
@@ -37,7 +38,8 @@ type Server struct {
 	audit   []map[string]any
 	mu      sync.Mutex
 	started time.Time
-	gov     *governance.Policy // M1-1：治理决策模块（审批/收敛/危险命令单点门控）
+	gov     *governance.Policy   // M1-1：治理决策模块（审批/收敛/危险命令单点门控）
+	invoker *toolinvoker.Invoker // M1-2：内部工具目录 + 统一调用器（唯一 schema 来源）
 
 	// KV 单元（对齐 Python 内存字典单元）
 	projects      *kvUnit
@@ -147,6 +149,8 @@ func New(cfg *config.Config) (*Server, error) {
 	})
 	// M1-1：治理模块装配（审批/收敛/危险命令单点决策，替代路由装饰器链）
 	s.registerGovernance()
+	// M1-2：内部工具目录装配（toolinvoker；agent 循环与 /api/tools/call 共用）
+	s.registerAgentTools()
 
 	// v4.3.0（M2）：外部 MCP 客户端（无配置时退化为空实现）
 	mcpMgr, err := mcpclient.New(mcpclient.DefaultPath())
