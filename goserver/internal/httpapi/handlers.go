@@ -14,7 +14,7 @@ import (
 // ── 健康检查 / 认证 ─────────────────────────────────────────────────
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"status": "online", "version": "4.3.0",
+		"status": "online", "version": "4.3.1",
 		"platform": "LinkSec·AutoTest AI (Go)", "timestamp": time.Now().Format("2006-01-02T15:04:05"),
 	})
 }
@@ -63,9 +63,12 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": err.Error()})
 		return
 	}
+	// v4.3.1：改密后旧令牌被 pv 指纹吊销，签发新令牌随响应返回，前端无缝续期；
+	// 响应形状对齐 Python 版（{"status":"ok"}）
+	token, _ := s.rbac.Issue(u.Username)
 	s.Audit("auth_password", "用户 "+u.Username+" 修改密码（旧令牌已吊销）")
 	s.Persist()
-	writeJSON(w, 200, map[string]any{"ok": true})
+	writeJSON(w, 200, map[string]any{"status": "ok", "token": token})
 }
 
 func bearerToken(r *http.Request) string {

@@ -18,14 +18,16 @@ import (
 
 // ── LLM 客户端（openai_compatible；与 Python llm_providers 配置优先级一致）───
 type llmConfig struct {
+	Provider string
 	BaseURL  string
 	APIKey   string
 	Model    string
 	Thinking string
 }
 
+// llmConfigFromEnv 配置归一化：settings（经 cfg 传入）> 环境变量 > 供应商预设。
+// provider 为 mock / anthropic（Go 侧无原生协议）时返回 nil（走 mock 回退）。
 func llmConfigFromEnv(cfg *llmConfig) *llmConfig {
-	provider := os.Getenv("LLM_PROVIDER")
 	presets := map[string]string{
 		"glm": "https://open.bigmodel.cn/api/paas/v4", "zai": "https://api.z.ai/api/paas/v4",
 		"deepseek": "https://api.deepseek.com/v1", "kimi": "https://api.moonshot.cn/v1",
@@ -36,14 +38,24 @@ func llmConfigFromEnv(cfg *llmConfig) *llmConfig {
 	if cfg != nil {
 		*out = *cfg
 	}
+	// v4.3.1：provider 支持系统设置（llm_provider），环境变量兜底
+	if out.Provider == "" {
+		out.Provider = os.Getenv("LLM_PROVIDER")
+	}
+	if out.Provider == "mock" || out.Provider == "anthropic" || out.Provider == "claude" {
+		return nil
+	}
 	if out.BaseURL == "" {
 		out.BaseURL = os.Getenv("LLM_BASE_URL")
 	}
 	if out.BaseURL == "" {
-		out.BaseURL = presets[provider]
+		out.BaseURL = presets[out.Provider]
 	}
 	if out.Model == "" {
 		out.Model = os.Getenv("LLM_MODEL")
+	}
+	if out.Model == "" {
+		out.Model = "glm-4.6" // 与 Python DEFAULT_MODELS[openai_compatible] 一致
 	}
 	if out.APIKey == "" {
 		out.APIKey = os.Getenv("LLM_API_KEY")
@@ -336,7 +348,8 @@ var urlRe = regexp.MustCompile(`https?://\S+`)
 func (s *Server) llm() *llmConfig {
 	st := s.settingsSnapshot()
 	cfg := &llmConfig{
-		BaseURL: orStr(st["llm_base_url"], ""), APIKey: orStr(st["llm_api_key"], ""),
+		Provider: orStr(st["llm_provider"], ""),
+		BaseURL:  orStr(st["llm_base_url"], ""), APIKey: orStr(st["llm_api_key"], ""),
 		Model: orStr(st["llm_model"], ""), Thinking: orStr(st["llm_thinking"], ""),
 	}
 	return llmConfigFromEnv(cfg)

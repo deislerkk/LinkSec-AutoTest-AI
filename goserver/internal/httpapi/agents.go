@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var idRe = regexp.MustCompile(`^[a-z0-9_-]{2,32}$`)
@@ -371,32 +374,76 @@ func (s *Server) handleToolsInstall(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "未知工具"})
 		return
 	}
-	ok, _, _ := toolAvailable(d.Tool)
-	if ok {
-		writeJSON(w, 200, map[string]any{"tool": d.Tool, "ok": true, "message": d.Tool + " 已可用", "install_cmd": installCmdFor(d.Tool)})
-		return
-	}
-	// 非 root 或无 apt → 返回手工命令（沙箱/非 root 部署常规路径）
-	s.Audit("tool_install", "工具安装 "+d.Tool+"：返回手工命令（非 root）")
+	// v4.3.1：root 环境真实执行安装命令；非 root 返回手工命令
+	ok, msg := s.installToolOnce(d.Tool)
+	s.Audit("tool_install", "工具安装 "+d.Tool+"："+msg)
 	writeJSON(w, 200, map[string]any{
-		"tool": d.Tool, "ok": false,
-		"message": "当前非 root，无法自动安装。请执行：" + installCmdFor(d.Tool),
-		"install_cmd": installCmdFor(d.Tool),
+		"tool": d.Tool, "ok": ok, "message": msg, "install_cmd": installCmdFor(d.Tool),
 	})
+}
+
+// installToolOnce v4.3.1：root 环境真实执行安装（apt/go），非 root 返回手工命令。
+// 修复「自动修复全部失败」——此前修复端点仅返回手工命令，从不实际安装。
+func (s *Server) installToolOnce(name string) (bool, string) {
+	def, ok := toolDefs[name]
+	if !ok {
+		return false, "未知工具"
+	}
+	if ok, _, _ := toolAvailable(name); ok {
+		return true, "已可用"
+	}
+	if os.Geteuid() != 0 {
+		return false, "需 root 权限，请手工执行：" + installCmdFor(name)
+	}
+	var cmdLine string
+	switch {
+	case def.Apt != "":
+		cmdLine = "apt-get install -y " + def.Apt
+	case def.Go != "":
+		cmdLine = "go install " + def.Go
+	default:
+		return false, "无自动安装配方，请查阅官方文档安装"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "sh", "-c", cmdLine).CombinedOutput()
+	if err != nil {
+		return false, "安装命令执行失败：" + truncStr(strings.TrimSpace(string(out))+" "+err.Error(), 160)
+	}
+	if ok2, _, _ := toolAvailable(name); !ok2 {
+		return false, "安装命令已执行，但工具仍不可用（PATH 未更新？）"
+	}
+	return true, "已安装"
 }
 
 func (s *Server) handleToolsRepairAll(w http.ResponseWriter, r *http.Request) {
 	repaired := []map[string]any{}
 	failed := []map[string]any{}
-	for name := range toolDefs {
-		ok, _, _ := toolAvailable(name)
-		if ok {
+	aptUpdated := false
+	for name, def := range toolDefs {
+		if ok, _, _ := toolAvailable(name); ok {
 			continue
 		}
-		failed = append(failed, map[string]any{"name": name, "reason": "需 root 权限，请手工执行：" + installCmdFor(name)})
+		if os.Geteuid() != 0 {
+			failed = append(failed, map[string]any{"name": name, "reason": "需 root 权限，请手工执行：" + installCmdFor(name)})
+			continue
+		}
+		if def.Apt != "" && !aptUpdated {
+			aptUpdated = true
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+			_, _ = exec.CommandContext(ctx, "sh", "-c", "apt-get update -qq").CombinedOutput()
+			cancel()
+		}
+		ok2, msg := s.installToolOnce(name)
+		if ok2 {
+			repaired = append(repaired, map[string]any{"name": name, "message": msg})
+		} else {
+			failed = append(failed, map[string]any{"name": name, "reason": msg})
+		}
 	}
 	summary := fmt.Sprintf("修复 %d/%d，失败 %d", len(repaired), len(repaired)+len(failed), len(failed))
 	s.Audit("tool_repair_all", summary)
+	s.Persist()
 	writeJSON(w, 200, map[string]any{"repaired": repaired, "failed": failed,
 		"total": len(repaired) + len(failed), "summary": summary})
 }

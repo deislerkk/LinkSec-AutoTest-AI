@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"linksec/goserver/internal/model"
 )
 
 // ── /api/auth/me ───────────────────────────────────────────────────
@@ -366,7 +368,77 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	s.tasks.put(tid, d)
 	s.Audit("task_create", "创建任务 "+orStr(d["title"], tid))
 	s.Persist()
+
+	// v4.3.1：扫描类任务真实执行——创建扫描 → 异步运行 → 结果回写任务（修复「创建后无结果返回」）
+	typ := orStr(d["type"], "scan")
+	if typ != "scan" {
+		writeJSON(w, 201, d)
+		return
+	}
+	params, _ := d["params"].(map[string]any)
+	target := orStr(params["target"], "")
+	if target == "" {
+		d["status"] = "failed"
+		d["error"] = "缺少扫描目标（params.target）"
+		d["finished_at"] = nowISO()
+		s.tasks.put(tid, d)
+		s.Audit("task_failed", "任务 "+tid+" 失败：缺少扫描目标")
+		s.Persist()
+		writeJSON(w, 201, d)
+		return
+	}
+	d["status"] = "running"
+	s.tasks.put(tid, d)
+	s.Audit("task_run", "扫描类任务 "+tid+" 开始执行：目标 "+target)
+	s.Persist()
 	writeJSON(w, 201, d)
+	go func() {
+		sid := s.engine.CreateScan(target, "full_pentest")
+		s.engine.RunScan(sid)
+		sc := s.engine.GetScan(sid)
+		var k map[string]any
+		if !s.tasks.get(tid, &k) {
+			return
+		}
+		if sc == nil {
+			k["status"] = "failed"
+			k["error"] = "扫描执行异常：未找到扫描记录"
+		} else {
+			k["scan_id"] = sid
+			k["result"] = fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险评分 %v",
+				sid, orStr(sc.ProfileName, ""), len(sc.Hosts), len(sc.VulnIDs), orStr(sc.RiskScore, "0"))
+			if sc.Status == "failed" || sc.Status == "stopped" {
+				k["status"] = "failed"
+				k["error"] = "扫描 " + sc.Status + "：" + taskScanSummary(sc)
+			} else {
+				k["status"] = "done"
+			}
+		}
+		k["finished_at"] = nowISO()
+		s.tasks.put(tid, k)
+		s.Audit("task_done", "扫描类任务 "+tid+" 结束（状态 "+orStr(k["status"], "?")+"）")
+		s.Persist()
+	}()
+}
+
+// taskScanSummary 扫描失败/中止时给出可读原因（v4.3.1：任务结果展示用）。
+func taskScanSummary(sc *model.Scan) string {
+	if sc == nil {
+		return "无扫描记录"
+	}
+	if len(sc.SkippedStages) > 0 {
+		return "跳过阶段：" + strings.Join(sc.SkippedStages, "、")
+	}
+	if sc.Warnings > 0 && len(sc.Logs) > 0 {
+		return sc.Logs[len(sc.Logs)-1].Message
+	}
+	if len(sc.ToolsUsed) == 0 {
+		return "未检测到可用渗透工具（0 项工具执行）"
+	}
+	if len(sc.Logs) > 0 {
+		return sc.Logs[len(sc.Logs)-1].Message
+	}
+	return "见扫描日志"
 }
 
 func (s *Server) handleTaskOps(w http.ResponseWriter, r *http.Request) {

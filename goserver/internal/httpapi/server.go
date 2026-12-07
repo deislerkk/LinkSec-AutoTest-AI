@@ -237,7 +237,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	// v4.3.1：前端改密走 PUT（与 Python 版一致），此前仅注册 POST 导致首次登录强制改密卡死
 	mux.HandleFunc("POST /api/auth/password", s.handleChangePassword)
+	mux.HandleFunc("PUT /api/auth/password", s.handleChangePassword)
 
 	mux.HandleFunc("GET /api/users", s.handleListUsers)
 	mux.HandleFunc("POST /api/users", s.handleCreateUser)

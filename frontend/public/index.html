@@ -326,7 +326,7 @@ body{font-family:'Inter','JetBrains Mono',-apple-system,sans-serif;letter-spacin
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v4.3.0</div>
+    <div class="logo-badge">v4.3.1</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -677,6 +677,8 @@ async function doChangePwd() {
   const newP = document.getElementById('cpNew').value;
   const d = await api('/auth/password', {method:'PUT', body: JSON.stringify({old_password: oldP, new_password: newP})});
   if (!d?.status) { toast(d?.error || '修改失败','err'); return; }
+  // v4.3.1：改密后旧令牌吊销，采纳后端新令牌无缝续期
+  if (d.token) { AUTH_TOKEN=d.token; localStorage.setItem('linksec_token',d.token); }
   toast('密码已修改','ok');
   closeModal();
   await refresh(); render();
@@ -795,6 +797,14 @@ async function refresh() {
   document.getElementById('bbC2').textContent=`${aliveC2}个活跃`;
   document.getElementById('bbScans').textContent=`${running}进行中`;
 
+  // v4.3.1：系统设置页草稿保留——自动刷新重渲染前暂存表单输入，避免「页面自动刷新导致选项重填」
+  if(ST.page==='settings'){
+    const g=id=>{const el=document.getElementById(id);return el?el.value:undefined;};
+    settingsDraft={concurrent:g('setConcurrent'),profile:g('setProfile'),timeout:g('setTimeout'),
+      llmProvider:g('setLlmProvider'),llmModel:g('setLlmModel'),llmKey:g('setLlmKey'),
+      llmBase:g('setLlmBase'),aiMode:g('setAiMode')};
+  }
+
   render();
 }
 
@@ -803,6 +813,7 @@ function nav(page, el) {
   document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
   if(el) el.classList.add('active');
   ST.page=page; render();
+  if(page!=='settings') settingsDraft=null;  // v4.3.1：离开设置页即弃用未保存草稿
 }
 
 function render() {
@@ -1071,8 +1082,21 @@ function startSSE(sid) {
   ST.sseSource=new EventSource(`${API}/scans/${sid}/stream?token=${encodeURIComponent(AUTH_TOKEN)}`);
   ST.sseSource.onmessage=async e=>{
     const d=JSON.parse(e.data);
-    if(d.type==='done'){ST.sseSource.close();await refresh();}
-    else await refresh();
+    await refresh();
+  };
+  // v4.3.1：后端以命名事件 event: done 结束流——此前未监听导致 EventSource 无限重连
+  ST.sseSource.addEventListener('done', async e=>{
+    try{ST.sseSource.close();}catch(_){}
+    ST.sseSource=null;
+    await refresh();
+  });
+  ST.sseSource.onerror=async ()=>{
+    // 流异常（如扫描已完成/被删）：若扫描已不在运行中则关闭，避免重连风暴
+    if(!ST.scans.some(x=>x.id===sid&&x.status==='running')){
+      try{ST.sseSource.close();}catch(_){}
+      ST.sseSource=null;
+      await refresh();
+    }
   };
 }
 
@@ -1148,7 +1172,7 @@ async function setVulnStatus(vid, status) {
 /* ── 攻击链 ─────────────────────────────────────────────────────────────── */
 function pgChains() {
   document.getElementById('mainArea').innerHTML=`
-  <div class="page-header"><div><div class="page-title">攻击链</div><div class="page-subtitle">构建和管理渗透攻击路径 · v4.3 支持基于真实扫描证据自动构建</div></div>
+  <div class="page-header"><div><div class="page-title">攻击链</div><div class="page-subtitle">构建和管理渗透攻击路径 · v4.3.1 支持基于真实扫描证据自动构建</div></div>
     <div class="header-actions">
       <button class="btn btn-secondary" onclick="autoBuildChain()"><i class="ti ti-wand"></i>从扫描自动构建</button>
       <button class="btn btn-primary" onclick="showNewChainForm()"><i class="ti ti-plus"></i>新建攻击链</button>
@@ -1960,7 +1984,20 @@ async function sendNotify() {
 }
 
 /* ── 设置 ─────────────────────────────────────────────────────────────────── */
+/* v4.3.1：设置页草稿（自动刷新重渲染时保留未保存输入）与取值助手（草稿 > 已保存 > 默认） */
+let settingsDraft=null;
+function settingsVal(dk, sk, fb) {
+  const dr=settingsDraft||{}, s=ST.settings||{};
+  const x=dr[dk];
+  if(x!==undefined && x!==null) return x;   // 含空串（用户明确选择「未配置」）
+  const y=s[sk];
+  if(y!==undefined && y!==null) return y;
+  return fb;
+}
+
 function pgSettings() {
+  const llmBaseVisible = (()=>{ const p=settingsVal('llmProvider','llm_provider','');
+    return (p==='openai_compatible'||(LLM_BASE_PRESET[p]&&p!=='glm')||!!settingsVal('llmBase','llm_base_url','')); })();
   document.getElementById('mainArea').innerHTML=`
   <div class="page-header"><div><div class="page-title">系统设置</div><div class="page-subtitle">LinkSec·AutoTest AI 平台配置（v3.3）</div></div></div>
   <div class="content" style="padding-bottom:40px">
@@ -1968,11 +2005,10 @@ function pgSettings() {
       <div class="panel">
         <div class="panel-header"><div class="panel-title"><i class="ti ti-settings" style="font-size:13px"></i>扫描配置</div></div>
         <div style="padding:16px">
-          <div class="form-group"><label class="form-label">最大并发扫描数</label><input type="number" class="form-input" id="setConcurrent" value="3" min="1" max="10"></div>
+          <div class="form-group"><label class="form-label">最大并发扫描数</label><input type="number" class="form-input" id="setConcurrent" value="${esc(settingsVal('concurrent','max_concurrent_scans',3))}" min="1" max="10"></div>
           <div class="form-group"><label class="form-label">默认扫描配置</label><select class="form-select" style="width:100%" id="setProfile">
-            <option value="full_pentest">⚔️ 全面渗透</option><option value="quick_recon">🔍 快速侦察（仅发现+端口，无漏洞扫描）</option>
-            <option value="aggressive">💀 激进模式</option><option value="stealth">🕵️ 隐匿模式</option><option value="web_app_audit">🌐 Web应用审计</option></select></div>
-          <div class="form-group"><label class="form-label">扫描超时（秒）</label><input type="number" class="form-input" id="setTimeout" value="600"></div>
+            ${[['full_pentest','⚔️ 全面渗透'],['quick_recon','🔍 快速侦察（仅发现+端口，无漏洞扫描）'],['aggressive','💀 激进模式'],['stealth','🕵️ 隐匿模式'],['web_app_audit','🌐 Web应用审计']].map(([v2,n2])=>`<option value="${v2}" ${settingsVal('profile','default_profile','full_pentest')===v2?'selected':''}>${n2}</option>`).join('')}</select></div>
+          <div class="form-group"><label class="form-label">扫描超时（秒）</label><input type="number" class="form-input" id="setTimeout" value="${esc(settingsVal('timeout','timeout_seconds',600))}"></div>
           <button class="btn btn-primary" onclick="saveSettings()">保存设置</button>
         </div>
       </div>
@@ -1980,23 +2016,12 @@ function pgSettings() {
         <div class="panel-header"><div class="panel-title"><i class="ti ti-robot" style="font-size:13px;color:var(--accent4)"></i>AI 引擎配置（v3.9 多供应商）</div></div>
         <div style="padding:16px">
           <div class="form-group"><label class="form-label">LLM 供应商</label><select class="form-select" style="width:100%" id="setLlmProvider" onchange="llmProviderChange()">
-            <option value="">未配置（使用环境变量/模拟）</option>
-            <option value="glm">智谱 GLM</option>
-            <option value="zai">Z.ai GLM</option>
-            <option value="deepseek">DeepSeek</option>
-            <option value="kimi">Kimi（月之暗面）</option>
-            <option value="qwen">通义千问</option>
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic Claude</option>
-            <option value="openai_compatible">OpenAI 兼容（自定义）</option>
-            <option value="mock">模拟模式</option>
-          </select></div>
-          <div class="form-group"><label class="form-label">模型</label><input type="text" class="form-input" id="setLlmModel" placeholder="如 glm-4.6 / deepseek-chat / kimi-k2" style="color:var(--accent)"></div>
-          <div class="form-group"><label class="form-label">API Key</label><input type="password" class="form-input" id="setLlmKey" placeholder="留空使用模拟模式；已保存的 Key 不回显"></div>
-          <div class="form-group" id="llmBaseWrap" style="display:none"><label class="form-label">Base URL</label><input type="text" class="form-input" id="setLlmBase" placeholder="供应商预设自动填充，可覆盖"></div>
+            ${[['','未配置（使用环境变量/模拟）'],['glm','智谱 GLM'],['zai','Z.ai GLM'],['deepseek','DeepSeek'],['kimi','Kimi（月之暗面）'],['qwen','通义千问'],['openai','OpenAI'],['anthropic','Anthropic Claude'],['openai_compatible','OpenAI 兼容（自定义）'],['mock','模拟模式']].map(([v2,n2])=>`<option value="${v2}" ${settingsVal('llmProvider','llm_provider','')===v2?'selected':''}>${n2}</option>`).join('')}</select></div>
+          <div class="form-group"><label class="form-label">模型</label><input type="text" class="form-input" id="setLlmModel" value="${esc(settingsVal('llmModel','llm_model',''))}" placeholder="如 glm-4.6 / deepseek-chat / kimi-k2" style="color:var(--accent)"></div>
+          <div class="form-group"><label class="form-label">API Key</label><input type="password" class="form-input" id="setLlmKey" value="${esc((settingsDraft||{}).llmKey||'')}" placeholder="留空使用模拟模式；已保存的 Key 不回显"></div>
+          <div class="form-group" id="llmBaseWrap" style="display:${llmBaseVisible?'':'none'}"><label class="form-label">Base URL</label><input type="text" class="form-input" id="setLlmBase" value="${esc(settingsVal('llmBase','llm_base_url',''))}" placeholder="供应商预设自动填充，可覆盖"></div>
           <div class="form-group"><label class="form-label">默认编排模式</label><select class="form-select" style="width:100%" id="setAiMode">
-            <option value="single">单智能体</option><option value="deep">深度模式</option>
-            <option value="plan-execute">计划-执行</option><option value="supervisor">监督模式</option></select></div>
+            ${[['single','单智能体'],['deep','深度模式'],['plan-execute','计划-执行'],['supervisor','监督模式']].map(([v2,n2])=>`<option value="${v2}" ${settingsVal('aiMode','ai_mode','single')===v2?'selected':''}>${n2}</option>`).join('')}</select></div>
           <div style="font-size:10px;color:var(--text3);margin-bottom:12px;line-height:1.6">支持 GLM / DeepSeek / Kimi / 千问 / OpenAI / Claude；保存后即时生效，无需重启。也可通过环境变量 <code style="color:var(--accent)">LLM_PROVIDER / LLM_MODEL / LLM_API_KEY / LLM_BASE_URL</code> 配置。</div>
           <button class="btn btn-primary" onclick="saveSettings()">保存配置</button>
         </div>
@@ -2039,7 +2064,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v4.3.0'],['后端','Flask + Python'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v4.3.1'],['后端','Go v4.3.1 + Python 基线'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
@@ -2058,15 +2083,19 @@ function pgSettings() {
 async function loadGovSettings() {
   const d = await api('/settings');
   const s = d || {};
-  if (document.getElementById('setConcurrent')) document.getElementById('setConcurrent').value = s.max_concurrent_scans ?? 3;
-  if (document.getElementById('setTimeout')) document.getElementById('setTimeout').value = s.timeout_seconds ?? 600;
-  if (document.getElementById('setProfile')) document.getElementById('setProfile').value = s.default_profile || 'full_pentest';
-  if (document.getElementById('setAiMode')) document.getElementById('setAiMode').value = s.ai_mode || 'single';
-  // v3.9：LLM 供应商配置回填
-  if (document.getElementById('setLlmProvider')) document.getElementById('setLlmProvider').value = s.llm_provider || '';
-  if (document.getElementById('setLlmModel')) document.getElementById('setLlmModel').value = s.llm_model || '';
-  if (document.getElementById('setLlmBase')) document.getElementById('setLlmBase').value = s.llm_base_url || '';
-  llmProviderChange();
+  ST.settings = s;
+  // v4.3.1：存在未保存草稿时跳过回填，避免自动刷新清空正在编辑的选项
+  if (!settingsDraft) {
+    if (document.getElementById('setConcurrent')) document.getElementById('setConcurrent').value = s.max_concurrent_scans ?? 3;
+    if (document.getElementById('setTimeout')) document.getElementById('setTimeout').value = s.timeout_seconds ?? 600;
+    if (document.getElementById('setProfile')) document.getElementById('setProfile').value = s.default_profile || 'full_pentest';
+    if (document.getElementById('setAiMode')) document.getElementById('setAiMode').value = s.ai_mode || 'single';
+    // v3.9：LLM 供应商配置回填
+    if (document.getElementById('setLlmProvider')) document.getElementById('setLlmProvider').value = s.llm_provider || '';
+    if (document.getElementById('setLlmModel')) document.getElementById('setLlmModel').value = s.llm_model || '';
+    if (document.getElementById('setLlmBase')) document.getElementById('setLlmBase').value = s.llm_base_url || '';
+    llmProviderChange();
+  }
   const on = v => v ? '已开启 ✓' : '已关闭';
   const ba = document.getElementById('btnAuth'); if (ba) ba.textContent = on(s.auth_enabled);
   const bp = document.getElementById('btnApproval'); if (bp) bp.textContent = on(s.approval_mode);
@@ -2113,7 +2142,13 @@ async function saveSettings() {
   const key = document.getElementById('setLlmKey')?.value;
   if (key) body.llm_api_key = key;
   const d = await api('/settings', {method:'PUT', body: JSON.stringify(body)});
-  if (d) toast('设置已保存，AI 引擎即时生效','ok'); else toast('保存失败','err');
+  if (d) {
+    toast('设置已保存，AI 引擎即时生效','ok');
+    // v4.3.1：保存后清空草稿并本地同步状态，重渲染即回显已保存配置
+    settingsDraft = null;
+    ST.settings = Object.assign({}, ST.settings || {}, body);
+    pgSettings();
+  } else toast('保存失败','err');
 }
 
 async function loadToolStatus() {

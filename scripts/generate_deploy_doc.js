@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.3.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.3.1", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -196,7 +196,7 @@ children.push(table(
   [2800, 3200, 3000]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v4.3.0（后端·Go/Python，界面 v4.2.0-UI1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.3.1（后端·Go/Python，界面 v4.3.1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -565,6 +565,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-12-07", "v4.3.1", "后端+前端+文档", "缺陷修复：扫描类任务真实执行并回写结果；工具自动修复 root 环境真实安装；LLM 配置（供应商预设/默认模型/页面保存）全链路生效 + 设置页草稿保留防自动刷新清空；改密链路（PUT 路由/响应形状/新令牌续期）；SSE done 事件收尾防重连"],
     ["2026-12-01", "v4.3.0", "后端+部署+文档", "MCP 客户端能力：mcp.json 双传输（stdio/streamable HTTP）；确定性门控（enabled/allowlist/32KB 参数/会话预算/超时/50KB 截断落盘）；GET /api/tools 合并清单 + POST /api/tools/call 统一执行；agent 动态接入外部工具并记录证据链；最小可复现示例 scripts/mcp_demo/"],
     ["2026-11-30", "v4.2.0", "后端+前端+文档", "安全审计 F1-F10 闭环；攻击链自动构建（真实证据 DAG + 防幻觉门控）；Go 真实 LLM 编排；agent 边渗透边记录（事实黑板/已验证漏洞）"],
     ["2026-11-30", "v4.0.0", "后端+部署+文档", "Go 化 + Postgres 合并里程碑：goserver/ 114 路由契约对齐（前端零改动）、SQLite/Postgres 双后端、单二进制部署、四格式报告导出"],
