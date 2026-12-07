@@ -28,7 +28,7 @@ func (s *Server) registerC2(r *gov.Router) {
 }
 
 func (s *Server) handleListC2(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.c2.list())
+	writeJSON(w, 200, s.c2.List())
 }
 
 func (s *Server) handleRegisterC2(w http.ResponseWriter, r *http.Request) {
@@ -41,16 +41,15 @@ func (s *Server) handleRegisterC2(w http.ResponseWriter, r *http.Request) {
 		"pid": d["pid"], "ip": requestIP(r), "alive": true,
 		"last_seen": nowISO(), "registered_at": nowISO(), "commands": []any{}, "tags": d["tags"],
 	}
-	s.c2.put(sid, rec)
+	s.c2.Put(sid, rec)
 	s.Audit("c2_beacon", fmt.Sprintf("新 Beacon 上线：%v @ %s", d["host"], requestIP(r)))
-	s.Persist()
 	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleC2Commands(w http.ResponseWriter, r *http.Request) {
 	sid := pathValue(r, "sid")
 	var rec map[string]any
-	if !s.c2.get(sid, &rec) {
+	if !s.c2.Get(sid, &rec) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -58,7 +57,7 @@ func (s *Server) handleC2Commands(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListWebshells(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.webshells.list())
+	writeJSON(w, 200, s.webshells.List())
 }
 
 func (s *Server) handleAddWebshell(w http.ResponseWriter, r *http.Request) {
@@ -69,16 +68,15 @@ func (s *Server) handleAddWebshell(w http.ResponseWriter, r *http.Request) {
 		"id": wid, "url": orStr(d["url"], ""), "type": orStr(d["type"], "JSP"),
 		"status": "active", "created_at": nowISO(),
 	}
-	s.webshells.put(wid, rec)
+	s.webshells.Put(wid, rec)
 	s.Audit("webshell_add", "登记 WebShell "+orStr(d["url"], wid))
-	s.Persist()
 	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleWebshellOps(w http.ResponseWriter, r *http.Request) {
 	wid := pathValue(r, "wid")
 	var rec map[string]any
-	if !s.webshells.get(wid, &rec) {
+	if !s.webshells.Get(wid, &rec) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -91,12 +89,10 @@ func (s *Server) handleWebshellOps(w http.ResponseWriter, r *http.Request) {
 		for k, v := range d {
 			rec[k] = v
 		}
-		s.webshells.put(wid, rec)
-		s.Persist()
+		s.webshells.Put(wid, rec)
 		writeJSON(w, 200, rec)
 	case http.MethodDelete:
-		s.webshells.del(wid)
-		s.Persist()
+		s.webshells.Delete(wid)
 		writeJSON(w, 200, map[string]any{"deleted": wid})
 	}
 }

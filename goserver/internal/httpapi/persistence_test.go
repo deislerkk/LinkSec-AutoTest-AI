@@ -1,0 +1,270 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"linksec/goserver/internal/config"
+	"linksec/goserver/internal/model"
+)
+
+// maxTestRecords 是测试后端的安全阀：本文件的测试只产生个位数记录，
+// 超过上限说明出现了写放大或失控循环。
+const maxTestRecords = 256
+
+type recordingBackend struct {
+	mu      sync.Mutex
+	records map[string]map[string]json.RawMessage
+	writes  []string
+}
+
+func newRecordingBackend() *recordingBackend {
+	return &recordingBackend{records: map[string]map[string]json.RawMessage{}}
+}
+
+func (b *recordingBackend) Units() ([]string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, 0, len(b.records))
+	for unit := range b.records {
+		out = append(out, unit)
+	}
+	return out, nil
+}
+
+func (b *recordingBackend) All(unit string) (map[string]json.RawMessage, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := map[string]json.RawMessage{}
+	for k, v := range b.records[unit] {
+		out[k] = append(json.RawMessage(nil), v...)
+	}
+	return out, nil
+}
+
+func (b *recordingBackend) Put(unit, key string, blob json.RawMessage) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	total := 0
+	for _, entries := range b.records {
+		total += len(entries)
+	}
+	if total >= maxTestRecords {
+		return fmt.Errorf("test backend record cap %d exceeded", maxTestRecords)
+	}
+	if b.records[unit] == nil {
+		b.records[unit] = map[string]json.RawMessage{}
+	}
+	b.records[unit][key] = append(json.RawMessage(nil), blob...)
+	b.writes = append(b.writes, "put "+unit+"/"+key)
+	return nil
+}
+
+func (b *recordingBackend) Delete(unit, key string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if entries := b.records[unit]; entries != nil {
+		delete(entries, key)
+	}
+	b.writes = append(b.writes, "del "+unit+"/"+key)
+	return nil
+}
+
+func (b *recordingBackend) Close() error { return nil }
+
+func (b *recordingBackend) resetWrites() {
+	b.mu.Lock()
+	b.writes = nil
+	b.mu.Unlock()
+}
+
+func (b *recordingBackend) writeList() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, len(b.writes))
+	copy(out, b.writes)
+	return out
+}
+
+func persistenceConfig(t *testing.T) *config.Config {
+	t.Helper()
+	t.Setenv("LINKSEC_MCP_CONFIG", filepath.Join(t.TempDir(), "no-such-mcp.json"))
+	t.Setenv("LINKSEC_SECRET", "persistence-test-secret")
+	t.Setenv("LINKSEC_INTERNAL_TOKEN", "")
+	cfg := config.FromEnv()
+	cfg.FlushMS = 0 // 测试显式调用 Flush，不跑后台定时器
+	return cfg
+}
+
+func newPersistenceServer(t *testing.T) (*Server, *recordingBackend) {
+	t.Helper()
+	backend := newRecordingBackend()
+	s, err := NewWithBackend(persistenceConfig(t), backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	// 装载时写入的默认设置/密钥/模板先落盘，后续断言只看测试动作。
+	if err := s.state.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	backend.resetWrites()
+	return s, backend
+}
+
+// TestRequestFlushWritesOnlyChangedRecords 断言一次「新增知识」只写
+// 知识记录与审计记录，不会重写扫描、用户、设置等无关单元。
+func TestRequestFlushWritesOnlyChangedRecords(t *testing.T) {
+	s, backend := newPersistenceServer(t)
+	setGovernanceSettings(t, s, map[string]any{"auth_enabled": false})
+	h := s.Handler()
+
+	w := callJSON(t, h, http.MethodPost, "/api/knowledge", "",
+		map[string]any{"title": "记录粒度测试"}, nil)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create knowledge = %d %s", w.Code, w.Body.String())
+	}
+
+	writes := backend.writeList()
+	var knowledge, audit int
+	for _, write := range writes {
+		switch {
+		case strings.HasPrefix(write, "put knowledge/"):
+			knowledge++
+		case strings.HasPrefix(write, "put audit/"):
+			audit++
+		default:
+			t.Errorf("unexpected write %q", write)
+		}
+	}
+	if knowledge != 1 || audit != 1 || len(writes) != 2 {
+		t.Fatalf("writes = %v, want one knowledge + one audit record", writes)
+	}
+}
+
+// TestScanMetadataAndLogsAreSeparateRecords 断言扫描元数据与日志各写一条记录，
+// 且改一条知识不会触碰扫描日志。
+func TestScanMetadataAndLogsAreSeparateRecords(t *testing.T) {
+	s, backend := newPersistenceServer(t)
+	sid := s.engine.CreateScan("127.0.0.1", "quick_recon")
+	if err := s.state.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	writes := backend.writeList()
+	if len(writes) < 2 {
+		t.Fatalf("scan create writes = %v, want scans + scan_logs records", writes)
+	}
+	var scans, logs int
+	for _, write := range writes {
+		switch {
+		case write == "put scans/"+sid:
+			scans++
+		case strings.HasPrefix(write, "put scan_logs/"+sid+"/"):
+			logs++
+		default:
+			t.Errorf("unexpected write %q", write)
+		}
+	}
+	scan := s.engine.GetScan(sid)
+	if scan == nil || len(scan.Logs) == 0 {
+		t.Fatalf("scan logs = %v, want entries", scan)
+	}
+	if scans != 1 || logs != len(scan.Logs) {
+		t.Fatalf("writes = %v, want one scan record and %d log records", writes, len(scan.Logs))
+	}
+
+	var stored map[string]any
+	if !s.scans.Get(sid, &stored) {
+		t.Fatal("scan record missing")
+	}
+	if stored["logs"] != nil {
+		t.Fatalf("scan record still embeds logs: %v", stored["logs"])
+	}
+	if s.scanLogs.Len() != len(scan.Logs) {
+		t.Fatalf("scan log records = %d, want %d", s.scanLogs.Len(), len(scan.Logs))
+	}
+
+	backend.resetWrites()
+	s.knowledge.Put("k1", map[string]any{"id": "k1"})
+	if err := s.state.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	writes = backend.writeList()
+	if len(writes) != 1 || writes[0] != "put knowledge/k1" {
+		t.Fatalf("unrelated write touched scan records: %v", writes)
+	}
+}
+
+// TestServerReloadsSeparatedScanLogs 断言关闭重开后，扫描元数据与独立日志
+// 会重新合并成同一个扫描视图。
+func TestServerReloadsSeparatedScanLogs(t *testing.T) {
+	s, backend := newPersistenceServer(t)
+	sid := s.engine.CreateScan("127.0.0.1", "quick_recon")
+	if err := s.state.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s2, err := NewWithBackend(persistenceConfig(t), backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s2.Close)
+	sc := s2.engine.GetScan(sid)
+	if sc == nil {
+		t.Fatalf("scan %s missing after reload", sid)
+	}
+	if len(sc.Logs) == 0 {
+		t.Fatal("scan logs missing after reload")
+	}
+	if sc.Target != "127.0.0.1" {
+		t.Fatalf("scan target = %q, want 127.0.0.1", sc.Target)
+	}
+}
+
+// TestServerReloadsLegacyEmbeddedLogs 断言旧库「日志内嵌在扫描记录里」
+// 的格式在装载时被搬到独立 scan_logs 记录。
+func TestServerReloadsLegacyEmbeddedLogs(t *testing.T) {
+	backend := newRecordingBackend()
+	legacy := map[string]any{
+		"id": "legacy-1", "target": "10.0.0.1", "profile": "quick_recon",
+		"status": "completed", "logs": []model.LogEntry{{TS: "t1", Level: "info", Message: "old"}},
+	}
+	blob, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Put("scans", "legacy-1", blob); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := NewWithBackend(persistenceConfig(t), backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	if err := s.state.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	sc := s.engine.GetScan("legacy-1")
+	if sc == nil || len(sc.Logs) != 1 || sc.Logs[0].Message != "old" {
+		t.Fatalf("legacy scan = %v, want one embedded log", sc)
+	}
+	if _, ok := s.scanLogs.GetRaw("legacy-1/00000000"); !ok {
+		t.Fatal("legacy logs not moved to per-entry scan_logs records")
+	}
+	// 旧扫描记录里的日志副本保留到下一次 ScanChanged；这里只验证新记录已建立。
+	var stored map[string]any
+	if !s.scans.Get("legacy-1", &stored) {
+		t.Fatal("legacy scan metadata missing")
+	}
+	if stored["target"] != "10.0.0.1" {
+		t.Fatalf("legacy scan target = %v", stored["target"])
+	}
+}

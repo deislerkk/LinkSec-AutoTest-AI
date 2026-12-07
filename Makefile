@@ -12,8 +12,8 @@ test: ## 后端语法/静态检查（py_compile + pyflakes）
 	cd backend && python3 -m py_compile *.py && echo "py_compile OK"
 	@if python3 -m pyflakes backend/*.py 2>/dev/null; then echo "pyflakes OK"; else echo "(pyflakes 未安装，跳过)"; fi
 
-test-go: ## Go 后端测试（120s 超时；测试注入假执行器，不运行真实命令）
-	cd goserver && go test -timeout 120s ./...
+test-go: ## Go 后端测试（120s 超时 + 2 包/2 测试并行/2 线程上限；假执行器/内存后端，不跑真实命令）
+	cd goserver && GOMAXPROCS=2 go test -count=1 -timeout 120s -p 2 -parallel 2 ./...
 
 package: ## 打包部署包（VERSION=v3.9.0 make package）
 	python3 scripts/package.py $(VERSION)

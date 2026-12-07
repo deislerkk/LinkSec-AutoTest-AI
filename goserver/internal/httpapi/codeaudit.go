@@ -117,7 +117,6 @@ func (s *Server) handleCodeAuditPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	plan := s.mockPlan(d.Requirement, d.RepoPath)
 	s.Audit("code_audit_plan", fmt.Sprintf("源码审计计划：%s → %d 个任务", truncStr(d.Requirement, 60), len(anySlice(plan["tasks"]))))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"plan": plan, "tree": dirTree(d.RepoPath, 3, 60)})
 }
 
@@ -137,7 +136,7 @@ func (s *Server) demoFindingsFor(requirement string) []map[string]any {
 		out = append(out, map[string]any{
 			"path": "src/demo/audit_sample.py", "startLine": 8, "endLine": 10,
 			"severity": "low", "category": "通用代码质量问题",
-			"content": "演示模式：ocr CLI 未安装，展示占位发现（安装后为真实审计结果）",
+			"content":      "演示模式：ocr CLI 未安装，展示占位发现（安装后为真实审计结果）",
 			"existingCode": "TODO: review", "suggestionCode": "安装 @alibaba-group/open-code-review",
 		})
 	}
@@ -170,7 +169,7 @@ func (s *Server) handleCodeAuditCreate(w http.ResponseWriter, r *http.Request) {
 		"plan": plan, "result": nil, "error": nil,
 		"created_at": nowISO(), "updated_at": nowISO(),
 	}
-	s.codeAuditJobs.put(jid, job)
+	s.codeAuditJobs.Put(jid, job)
 	go func() {
 		tasks := anySlice(plan["tasks"])
 		comments := []map[string]any{}
@@ -200,21 +199,20 @@ func (s *Server) handleCodeAuditCreate(w http.ResponseWriter, r *http.Request) {
 			fmt.Sprintf("[audit] ✅ 审计完成：共 %d 条发现（严重 %d / 高危 %d / 中危 %d / 低危 %d）",
 				len(comments), sevCount["critical"], sevCount["high"], sevCount["medium"], sevCount["low"]))
 		job["updated_at"] = nowISO()
-		s.Persist()
+		s.codeAuditJobs.Put(jid, job)
 	}()
 	s.Audit("code_audit_job", fmt.Sprintf("源码审计作业 %s：%s", jid, truncStr(d.Requirement, 60)))
-	s.Persist()
 	writeJSON(w, 201, map[string]any{"job_id": jid, "status": "running"})
 }
 
 func (s *Server) handleCodeAuditList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.codeAuditJobs.list())
+	writeJSON(w, 200, s.codeAuditJobs.List())
 }
 
 func (s *Server) handleCodeAuditGet(w http.ResponseWriter, r *http.Request) {
 	jid := pathValue(r, "jid")
 	var job map[string]any
-	if !s.codeAuditJobs.get(jid, &job) {
+	if !s.codeAuditJobs.Get(jid, &job) {
 		writeJSON(w, 404, map[string]any{"error": "作业不存在"})
 		return
 	}

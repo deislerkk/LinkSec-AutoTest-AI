@@ -19,7 +19,7 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 
 // ── 项目管理 ───────────────────────────────────────────────────────
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.projects.list())
+	writeJSON(w, 200, s.projects.List())
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -35,16 +35,15 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		"scope": d.Scope, "status": "active", "scan_ids": []string{}, "vuln_ids": []string{},
 		"facts": map[string]any{}, "created_at": nowISO(), "updated_at": nowISO(),
 	}
-	s.projects.put(pid, proj)
+	s.projects.Put(pid, proj)
 	s.Audit("project_create", "创建项目 "+fmt.Sprint(proj["name"]))
-	s.Persist()
 	writeJSON(w, 201, proj)
 }
 
 func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 	pid := pathValue(r, "pid")
 	var p map[string]any
-	if !s.projects.get(pid, &p) {
+	if !s.projects.Get(pid, &p) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -54,7 +53,7 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 	pid := pathValue(r, "pid")
 	var p map[string]any
-	if !s.projects.get(pid, &p) {
+	if !s.projects.Get(pid, &p) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -66,25 +65,23 @@ func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	p["updated_at"] = nowISO()
-	s.projects.put(pid, p)
-	s.Persist()
+	s.projects.Put(pid, p)
 	writeJSON(w, 200, p)
 }
 
 func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	pid := pathValue(r, "pid")
-	if !s.projects.del(pid) {
+	if !s.projects.Delete(pid) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"deleted": pid})
 }
 
 func (s *Server) handleProjectFacts(w http.ResponseWriter, r *http.Request) {
 	pid := pathValue(r, "pid")
 	var p map[string]any
-	if !s.projects.get(pid, &p) {
+	if !s.projects.Get(pid, &p) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -100,23 +97,22 @@ func (s *Server) handleProjectFacts(w http.ResponseWriter, r *http.Request) {
 		}
 		p["facts"] = facts
 		p["updated_at"] = nowISO()
-		s.projects.put(pid, p)
-		s.Persist()
+		s.projects.Put(pid, p)
 	}
 	writeJSON(w, 200, facts)
 }
 
 // ── 攻击链 ─────────────────────────────────────────────────────────
 func (s *Server) handleListChains(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.chains.list())
+	writeJSON(w, 200, s.chains.List())
 }
 
 func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request) {
 	var d struct {
-		Name      string   `json:"name"`
-		ProjectID string   `json:"project_id"`
-		Steps     []any    `json:"steps"`
-		RiskLevel string   `json:"risk_level"`
+		Name      string `json:"name"`
+		ProjectID string `json:"project_id"`
+		Steps     []any  `json:"steps"`
+		RiskLevel string `json:"risk_level"`
 	}
 	_ = readJSON(r, &d)
 	cid := genID()
@@ -125,16 +121,15 @@ func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request) {
 		"steps": d.Steps, "status": "building",
 		"risk_level": orStr(d.RiskLevel, "high"), "created_at": nowISO(),
 	}
-	s.chains.put(cid, chain)
+	s.chains.Put(cid, chain)
 	s.Audit("chain_create", "创建攻击链 "+fmt.Sprint(chain["name"]))
-	s.Persist()
 	writeJSON(w, 201, chain)
 }
 
 func (s *Server) handleChainOps(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.chains.get(cid, &c) {
+	if !s.chains.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -147,12 +142,10 @@ func (s *Server) handleChainOps(w http.ResponseWriter, r *http.Request) {
 		for k, v := range d {
 			c[k] = v
 		}
-		s.chains.put(cid, c)
-		s.Persist()
+		s.chains.Put(cid, c)
 		writeJSON(w, 200, c)
 	case http.MethodDelete:
-		s.chains.del(cid)
-		s.Persist()
+		s.chains.Delete(cid)
 		writeJSON(w, 200, map[string]any{"deleted": cid})
 	}
 }
@@ -160,7 +153,7 @@ func (s *Server) handleChainOps(w http.ResponseWriter, r *http.Request) {
 // handleChainGraph 攻击链图谱（nodes/edges 由 steps 派生）。
 func (s *Server) handleChainGraph(w http.ResponseWriter, r *http.Request) {
 	var c map[string]any
-	if !s.chains.get(pathValue(r, "cid"), &c) {
+	if !s.chains.Get(pathValue(r, "cid"), &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -184,7 +177,7 @@ func (s *Server) handleChainGraph(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleChainSteps(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.chains.get(cid, &c) {
+	if !s.chains.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -200,8 +193,7 @@ func (s *Server) handleChainSteps(w http.ResponseWriter, r *http.Request) {
 		}
 		steps = append(steps, d)
 		c["steps"] = steps
-		s.chains.put(cid, c)
-		s.Persist()
+		s.chains.Put(cid, c)
 	}
 	writeJSON(w, 200, steps)
 }
@@ -209,7 +201,7 @@ func (s *Server) handleChainSteps(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleChainStepPut(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.chains.get(cid, &c) {
+	if !s.chains.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -227,14 +219,13 @@ func (s *Server) handleChainStepPut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c["steps"] = steps
-	s.chains.put(cid, c)
-	s.Persist()
+	s.chains.Put(cid, c)
 	writeJSON(w, 200, steps[idx])
 }
 
 // ── 知识库 / 技能包 / 任务 / 通知 ─────────────────────────────────────
 func (s *Server) handleListKnowledge(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.knowledge.list())
+	writeJSON(w, 200, s.knowledge.List())
 }
 
 func (s *Server) handleCreateKnowledge(w http.ResponseWriter, r *http.Request) {
@@ -243,9 +234,8 @@ func (s *Server) handleCreateKnowledge(w http.ResponseWriter, r *http.Request) {
 	kid := genID()
 	d["id"] = kid
 	d["created_at"] = nowISO()
-	s.knowledge.put(kid, d)
+	s.knowledge.Put(kid, d)
 	s.Audit("knowledge_create", "新增知识 "+orStr(d["title"], kid))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
@@ -255,7 +245,7 @@ func (s *Server) handleKnowledgeSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(r, &d)
 	var hits []any
-	for _, raw := range s.knowledge.list() {
+	for _, raw := range s.knowledge.List() {
 		var k map[string]any
 		if json.Unmarshal(raw, &k) != nil {
 			continue
@@ -271,7 +261,7 @@ func (s *Server) handleKnowledgeSearch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleKnowledgeOps(w http.ResponseWriter, r *http.Request) {
 	kid := pathValue(r, "kid")
 	var k map[string]any
-	if !s.knowledge.get(kid, &k) {
+	if !s.knowledge.Get(kid, &k) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -285,18 +275,16 @@ func (s *Server) handleKnowledgeOps(w http.ResponseWriter, r *http.Request) {
 			k[kk] = vv
 		}
 		k["updated_at"] = nowISO()
-		s.knowledge.put(kid, k)
-		s.Persist()
+		s.knowledge.Put(kid, k)
 		writeJSON(w, 200, k)
 	case http.MethodDelete:
-		s.knowledge.del(kid)
-		s.Persist()
+		s.knowledge.Delete(kid)
 		writeJSON(w, 200, map[string]any{"deleted": kid})
 	}
 }
 
 func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.skills.list())
+	writeJSON(w, 200, s.skills.List())
 }
 
 func (s *Server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
@@ -306,16 +294,15 @@ func (s *Server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 	d["id"] = sid
 	d["enabled"] = true
 	d["created_at"] = nowISO()
-	s.skills.put(sid, d)
+	s.skills.Put(sid, d)
 	s.Audit("skill_create", "创建技能 "+orStr(d["name"], sid))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
 func (s *Server) handleSkillOps(w http.ResponseWriter, r *http.Request) {
 	sid := pathValue(r, "sid")
 	var k map[string]any
-	if !s.skills.get(sid, &k) {
+	if !s.skills.Get(sid, &k) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -328,18 +315,16 @@ func (s *Server) handleSkillOps(w http.ResponseWriter, r *http.Request) {
 		for kk, vv := range d {
 			k[kk] = vv
 		}
-		s.skills.put(sid, k)
-		s.Persist()
+		s.skills.Put(sid, k)
 		writeJSON(w, 200, k)
 	case http.MethodDelete:
-		s.skills.del(sid)
-		s.Persist()
+		s.skills.Delete(sid)
 		writeJSON(w, 200, map[string]any{"deleted": sid})
 	}
 }
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.tasks.list())
+	writeJSON(w, 200, s.tasks.List())
 }
 
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
@@ -351,16 +336,15 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		d["status"] = "pending"
 	}
 	d["created_at"] = nowISO()
-	s.tasks.put(tid, d)
+	s.tasks.Put(tid, d)
 	s.Audit("task_create", "创建任务 "+orStr(d["title"], tid))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
 func (s *Server) handleTaskOps(w http.ResponseWriter, r *http.Request) {
 	tid := pathValue(r, "tid")
 	var k map[string]any
-	if !s.tasks.get(tid, &k) {
+	if !s.tasks.Get(tid, &k) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -374,13 +358,12 @@ func (s *Server) handleTaskOps(w http.ResponseWriter, r *http.Request) {
 		k[kk] = vv
 	}
 	k["updated_at"] = nowISO()
-	s.tasks.put(tid, k)
-	s.Persist()
+	s.tasks.Put(tid, k)
 	writeJSON(w, 200, k)
 }
 
 func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request) {
-	items := s.notifications.list()
+	items := s.notifications.List()
 	if len(items) > 50 {
 		items = items[len(items)-50:]
 	}
@@ -412,17 +395,22 @@ func (s *Server) handleSendNotification(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	s.notifications.put(fmt.Sprint(n["id"]), n)
+	s.notifications.Put(fmt.Sprint(n["id"]), n)
 	s.Audit("notification_send", fmt.Sprintf("发送通知：%v（%v）", n["title"], n["channel"]))
-	s.Persist()
 	writeJSON(w, 200, n)
 }
 
 // ── 审计日志 / 漏洞状态流转 ─────────────────────────────────────────
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"data": s.audit, "total": len(s.audit)})
+	keys := s.auditUnit.Keys()
+	out := make([]any, 0, len(keys))
+	for i := len(keys) - 1; i >= 0; i-- { // key 以时间戳开头，倒序即最新在前
+		var rec map[string]any
+		if s.auditUnit.Get(keys[i], &rec) {
+			out = append(out, rec)
+		}
+	}
+	writeJSON(w, 200, map[string]any{"data": out, "total": len(out)})
 }
 
 func (s *Server) handleVulnStatus(w http.ResponseWriter, r *http.Request) {
@@ -451,7 +439,6 @@ func (s *Server) handleVulnStatus(w http.ResponseWriter, r *http.Request) {
 	v.Status = d.Status
 	s.engine.UpdateVuln(v)
 	s.Audit("vuln_status", "漏洞 "+vid+" 状态 → "+d.Status)
-	s.Persist()
 	writeJSON(w, 200, v)
 }
 

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"linksec/goserver/internal/model"
@@ -47,20 +48,59 @@ var Profiles = map[string]struct {
 	Stages    []string
 	NmapFlags string
 }{
-	"quick_recon":  {"快速侦察", []string{"discovery", "port_scan"}, "-T4 --top-ports 1000"},
-	"full_pentest": {"全面渗透", []string{"discovery", "port_scan", "service_enum", "vuln_scan", "web_scan", "ai_analysis", "report"}, "-T4 -p- --min-rate 5000"},
-	"aggressive":   {"激进模式", []string{"discovery", "port_scan", "service_enum", "vuln_scan", "web_scan", "brute_force", "ai_analysis", "report"}, "-T5 -p- --min-rate 10000"},
-	"stealth":      {"隐匿模式", []string{"discovery", "port_scan", "service_enum", "vuln_scan", "report"}, "-T2 -sS --top-ports 500"},
+	"quick_recon":   {"快速侦察", []string{"discovery", "port_scan"}, "-T4 --top-ports 1000"},
+	"full_pentest":  {"全面渗透", []string{"discovery", "port_scan", "service_enum", "vuln_scan", "web_scan", "ai_analysis", "report"}, "-T4 -p- --min-rate 5000"},
+	"aggressive":    {"激进模式", []string{"discovery", "port_scan", "service_enum", "vuln_scan", "web_scan", "brute_force", "ai_analysis", "report"}, "-T5 -p- --min-rate 10000"},
+	"stealth":       {"隐匿模式", []string{"discovery", "port_scan", "service_enum", "vuln_scan", "report"}, "-T2 -sS --top-ports 500"},
 	"web_app_audit": {"Web应用审计", []string{"port_scan", "service_enum", "web_scan", "vuln_scan", "ai_analysis", "report"}, "-T4 -p 80,443,8080,8443,8888,3000,5000,9090"},
+}
+
+// Recorder 是扫描引擎向状态模块报告记录变更的接缝。
+// 引擎只说明「哪条记录变了」，何时落盘由状态模块决定。
+type Recorder interface {
+	ScanChanged(s *model.Scan)
+	ScanLogAppended(scanID string, seq int, entry model.LogEntry)
+	VulnChanged(v *model.Vuln)
 }
 
 // Engine 扫描引擎。
 type Engine struct {
-	mu      sync.Mutex
-	scans   map[string]*model.Scan
-	vulns   map[string]*model.Vuln
-	nextID  int
-	timeout int
+	mu       sync.Mutex
+	scans    map[string]*model.Scan
+	vulns    map[string]*model.Vuln
+	nextID   int
+	timeout  int
+	recorder atomic.Value // Recorder；必须在 RunScan 前装配
+}
+
+// SetRecorder 装配状态写穿接缝（启动时调用一次）。
+func (e *Engine) SetRecorder(r Recorder) {
+	e.recorder.Store(r)
+}
+
+func (e *Engine) rec() Recorder {
+	if v := e.recorder.Load(); v != nil {
+		return v.(Recorder)
+	}
+	return nil
+}
+
+func (e *Engine) recordScan(s *model.Scan) {
+	if r := e.rec(); r != nil {
+		r.ScanChanged(s)
+	}
+}
+
+func (e *Engine) recordLog(scanID string, seq int, entry model.LogEntry) {
+	if r := e.rec(); r != nil {
+		r.ScanLogAppended(scanID, seq, entry)
+	}
+}
+
+func (e *Engine) recordVuln(v *model.Vuln) {
+	if r := e.rec(); r != nil {
+		r.VulnChanged(v)
+	}
 }
 
 // NewEngine 创建引擎。
@@ -121,6 +161,7 @@ func (e *Engine) UpdateVuln(v *model.Vuln) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.vulns[v.ID] = v
+	e.recordVuln(v)
 }
 
 // SetScans 从存储恢复扫描（启动装载）。
@@ -137,35 +178,10 @@ func (e *Engine) SetVulns(m map[string]*model.Vuln) {
 	e.vulns = m
 }
 
-// SnapshotScans 扫描快照（持久化）。
-func (e *Engine) SnapshotScans() map[string]*model.Scan {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	out := map[string]*model.Scan{}
-	for k, v := range e.scans {
-		cp := *v
-		cp.Stages = append([]model.ScanStage(nil), v.Stages...)
-		cp.Logs = append([]model.LogEntry(nil), v.Logs...)
-		cp.Hosts = append([]model.Host(nil), v.Hosts...)
-		out[k] = &cp
-	}
-	return out
-}
-
-// SnapshotVulns 漏洞快照。
-func (e *Engine) SnapshotVulns() map[string]*model.Vuln {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	out := map[string]*model.Vuln{}
-	for k, v := range e.vulns {
-		cp := *v
-		out[k] = &cp
-	}
-	return out
-}
-
 func (e *Engine) log(s *model.Scan, level, msg string) {
-	s.Logs = append(s.Logs, model.LogEntry{TS: time.Now().Format("2006-01-02T15:04:05"), Level: level, Message: msg})
+	entry := model.LogEntry{TS: time.Now().Format("2006-01-02T15:04:05"), Level: level, Message: msg}
+	s.Logs = append(s.Logs, entry)
+	e.recordLog(s.ID, len(s.Logs)-1, entry)
 }
 
 func (e *Engine) skip(s *model.Scan, stage string) {
@@ -205,6 +221,7 @@ func (e *Engine) CreateScan(target, profile string) string {
 		e.log(s, "warn", fmt.Sprintf("未检测到工具（跳过对应阶段）：%s", strings.Join(missing, ", ")))
 	}
 	e.log(s, "info", fmt.Sprintf("扫描配置：%s | 目标：%s", p.Name, target))
+	e.recordScan(s)
 	return id
 }
 
@@ -220,6 +237,7 @@ func (e *Engine) RunScan(id string) {
 		if s.Stop {
 			s.Status = "stopped"
 			e.log(s, "warn", "扫描已被用户中止")
+			e.recordScan(s)
 			return
 		}
 		entry := model.ScanStage{ID: stageID, Name: StageNames[stageID],
@@ -227,6 +245,7 @@ func (e *Engine) RunScan(id string) {
 		s.Stages = append(s.Stages, entry)
 		s.Progress = i * 100 / total
 		e.log(s, "run", fmt.Sprintf("▶ [%s] 开始…", StageNames[stageID]))
+		e.recordScan(s)
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
@@ -253,6 +272,7 @@ func (e *Engine) RunScan(id string) {
 		entry.Status = "done"
 		entry.FinishedAt = time.Now().Format("2006-01-02T15:04:05")
 		s.Progress = (i + 1) * 100 / total
+		e.recordScan(s)
 	}
 
 	// 风险评分（对齐 Python：max*0.6 + avg*0.4）
@@ -288,6 +308,7 @@ func (e *Engine) RunScan(id string) {
 	if hasToolStage && len(s.ToolsUsed) == 0 {
 		s.Status = "failed"
 		e.log(s, "err", "扫描失败：无任何工具实际执行（工具缺失或目标不可达）。请先通过「工具巡检」修复缺失工具后重试")
+		e.recordScan(s)
 		return
 	}
 	if s.Warnings > 0 {
@@ -297,6 +318,7 @@ func (e *Engine) RunScan(id string) {
 	}
 	e.log(s, "ok", fmt.Sprintf("✅ 扫描完成。发现主机 %d 台，漏洞 %d 个，风险评分 %.1f/10",
 		len(s.Hosts), len(s.VulnIDs), s.RiskScore))
+	e.recordScan(s)
 }
 
 // StopScan 中止扫描。
@@ -409,13 +431,13 @@ func (e *Engine) stagePortScan(s *model.Scan, flags string) {
 
 // nmapXML 精简解析结构。
 type nmapXML struct {
-	XMLName xml.Name     `xml:"nmap"`
-	Hosts   []nmapHost   `xml:"host"`
+	XMLName xml.Name   `xml:"nmap"`
+	Hosts   []nmapHost `xml:"host"`
 }
 
 type nmapHost struct {
-	Addresses []nmapAddr `xml:"address"`
-	Ports     []nmapPort `xml:"ports>port"`
+	Addresses []nmapAddr   `xml:"address"`
+	Ports     []nmapPort   `xml:"ports>port"`
 	Status    []nmapStatus `xml:"status"`
 }
 
@@ -425,9 +447,9 @@ type nmapAddr struct {
 }
 
 type nmapPort struct {
-	PortID int    `xml:"portid,attr"`
-	Proto  string `xml:"protocol,attr"`
-	State  []nmapState `xml:"state"`
+	PortID  int           `xml:"portid,attr"`
+	Proto   string        `xml:"protocol,attr"`
+	State   []nmapState   `xml:"state"`
 	Service []nmapService `xml:"service"`
 }
 
@@ -598,7 +620,7 @@ func (e *Engine) parseNmapVulnXML(s *model.Scan, path string) {
 				Output string `xml:"output,attr"`
 			} `xml:"hostscript>script"`
 			Ports []struct {
-				PortID int `xml:"portid,attr"`
+				PortID  int `xml:"portid,attr"`
 				Scripts []struct {
 					ID     string `xml:"id,attr"`
 					Output string `xml:"output,attr"`
@@ -725,19 +747,23 @@ func (e *Engine) AddVuln(v *model.Vuln) {
 	defer e.mu.Unlock()
 	v.DiscoveredAt = time.Now().Format("2006-01-02T15:04:05")
 	e.vulns[v.ID] = v
+	e.recordVuln(v)
 }
 
 // addVuln 登记漏洞并关联扫描。
 func (e *Engine) addVuln(s *model.Scan, host, key, name, source string, cvss float64, sev, desc, fix string) {
 	id := fmt.Sprintf("v-%08x", e.nextID)
 	e.nextID++
-	e.vulns[id] = &model.Vuln{
+	v := &model.Vuln{
 		ID: id, ScanID: s.ID, Name: name, CVE: key, CVSS: cvss,
 		Severity: sev, Service: source, Host: host, Description: desc,
 		Remediation: fix, Status: "detected", Source: source,
 		DiscoveredAt: time.Now().Format("2006-01-02T15:04:05"),
 	}
+	e.vulns[id] = v
 	s.VulnIDs = append(s.VulnIDs, id)
+	e.recordVuln(v)
+	e.recordScan(s)
 }
 
 func trunc(s string, n int) string {

@@ -28,7 +28,7 @@ func internalToolSchemas() []map[string]any {
 			"parameters": obj(map[string]any{
 				"target": map[string]any{"type": "string", "description": "目标 IP / CIDR / 域名"},
 				"profile": map[string]any{"type": "string",
-					"enum": []string{"quick_recon", "full_pentest", "stealth", "web_app_audit"},
+					"enum":        []string{"quick_recon", "full_pentest", "stealth", "web_app_audit"},
 					"description": "扫描配置，默认 quick_recon"}}, []string{"target"})},
 		{"name": "list_assets", "description": "列出平台资产台账（域名/IP/端口/服务，含扫描覆盖与漏洞关联数）",
 			"parameters": obj(map[string]any{}, nil)},
@@ -131,7 +131,6 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 	s.Audit("mcp_tool_call", fmt.Sprintf("MCP %s/%s：%s", server, tool,
 		map[bool]string{true: "门控拒绝", false: "已执行"}[meta.Gated]))
 	s.appendToolEvidence(meta)
-	s.Persist()
 	writeJSON(w, 200, map[string]any{
 		"content": res.Content, "is_error": res.IsError,
 		"truncated": res.Truncated, "overflow_path": res.OverflowPath,
@@ -143,11 +142,11 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, r *http.Request) {
 func (s *Server) appendToolEvidence(meta mcpclient.Meta) {
 	const cid = "agent-tools-evidence"
 	var chain map[string]any
-	if !s.chains.get(cid, &chain) {
+	if !s.chains.Get(cid, &chain) {
 		chain = map[string]any{
 			"id": cid, "name": "Agent 外部工具证据链", "status": "verified",
 			"risk_level": "low", "auto": true, "steps": []any{},
-			"graph": map[string]any{"nodes": []any{}, "edges": []any{}},
+			"graph":      map[string]any{"nodes": []any{}, "edges": []any{}},
 			"created_at": nowISO(),
 		}
 	}
@@ -187,7 +186,7 @@ func (s *Server) appendToolEvidence(meta mcpclient.Meta) {
 	})
 	chain["steps"] = steps
 	chain["updated_at"] = nowISO()
-	s.chains.put(cid, chain)
+	s.chains.Put(cid, chain)
 }
 
 var _ = strings.TrimSpace

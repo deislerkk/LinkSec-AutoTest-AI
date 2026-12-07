@@ -50,6 +50,7 @@ func newTestServer(t *testing.T, allowlist []string) *Server {
 	t.Setenv("LINKSEC_DB", filepath.Join(dir, "test.db"))
 	t.Setenv("LINKSEC_SECRET", "test-secret")
 	t.Setenv("LINKSEC_INTERNAL_TOKEN", "test-internal-token")
+	t.Setenv("LINKSEC_FLUSH_MS", "0")
 
 	s, err := New(config.FromEnv())
 	if err != nil {
@@ -112,8 +113,8 @@ func TestToolsCallE2E(t *testing.T) {
 		t.Fatalf("POST /api/tools/call: %d %s", rec.Code, rec.Body.String())
 	}
 	var d struct {
-		Content string          `json:"content"`
-		Meta    mcpclient.Meta  `json:"meta"`
+		Content string         `json:"content"`
+		Meta    mcpclient.Meta `json:"meta"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
@@ -142,7 +143,7 @@ func TestToolsCallE2E(t *testing.T) {
 
 	// 攻击链证据节点
 	var chain map[string]any
-	if !s.chains.get("agent-tools-evidence", &chain) {
+	if !s.chains.Get("agent-tools-evidence", &chain) {
 		t.Fatal("证据链 agent-tools-evidence 不存在")
 	}
 	g, _ := chain["graph"].(map[string]any)
@@ -174,6 +175,7 @@ func TestListAgentToolsNoMcp(t *testing.T) {
 	t.Setenv("LINKSEC_DB", filepath.Join(dir, "test.db"))
 	t.Setenv("LINKSEC_SECRET", "test-secret")
 	t.Setenv("LINKSEC_INTERNAL_TOKEN", "test-internal-token")
+	t.Setenv("LINKSEC_FLUSH_MS", "0")
 	s, err := New(config.FromEnv())
 	if err != nil {
 		t.Fatal(err)

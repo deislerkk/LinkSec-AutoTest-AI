@@ -45,7 +45,7 @@ func mockAnalyze(prompt string) string {
 
 func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
 	var d struct {
-		Prompt  string `json:"prompt"`
+		Prompt  string         `json:"prompt"`
 		Context map[string]any `json:"context"`
 	}
 	_ = readJSON(r, &d)
@@ -96,7 +96,6 @@ func (s *Server) handleAIGenerateReport(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.recordToken("task", pathValue(r, "scan_id"), "渗透报告生成", "mock", 234, 1993, "AI 报告生成")
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"success": true, "report": md, "model": "mock", "usage": map[string]any{"prompt_tokens": 234, "completion_tokens": 1993, "total_tokens": 2227, "estimated": true}})
 }
 
@@ -169,8 +168,8 @@ func (s *Server) handleAIOrchestrate(w http.ResponseWriter, r *http.Request) {
 	result := map[string]any{
 		"success": true, "mode": d.Mode, "goal": d.Goal,
 		"agents": []string{},
-		"model": "mock (配置 LLM_API_KEY 启用真实 AI)",
-		"usage": map[string]any{"estimated": true},
+		"model":  "mock (配置 LLM_API_KEY 启用真实 AI)",
+		"usage":  map[string]any{"estimated": true},
 	}
 	switch d.Mode {
 	case "deep":
@@ -236,11 +235,10 @@ func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
 			sid, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
 	}}
 	s.Audit("ai_agent", "Agent 工具循环："+truncStr(d.Goal, 60))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{
 		"success": true, "iterations": 1, "tool_calls": calls,
 		"analysis": fmt.Sprintf("已完成对 %s 的 %s 扫描（真实调用扫描引擎）。建议结合漏洞管理页清单按 P0→P1→P2 分级处置。", target, profile),
-		"usage": map[string]any{"estimated": true},
+		"usage":    map[string]any{"estimated": true},
 	})
 }
 
@@ -251,7 +249,7 @@ func (s *Server) recordToken(scope, scopeID, title, model string, pt, ct int, no
 		"model": model, "prompt_tokens": pt, "completion_tokens": ct,
 		"total_tokens": pt + ct, "note": note, "created_at": nowISO(),
 	}
-	s.ledger.put(fmt.Sprint(rec["id"]), rec)
+	s.ledger.Put(fmt.Sprint(rec["id"]), rec)
 }
 
 func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
@@ -260,7 +258,7 @@ func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 		scope = "conversation"
 	}
 	agg := map[string]map[string]any{}
-	for _, raw := range s.ledger.list() {
+	for _, raw := range s.ledger.List() {
 		var rec map[string]any
 		if jsonUnmarshal(raw, &rec) != nil || rec["scope"] != scope {
 			continue
@@ -286,7 +284,7 @@ func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAITokenStats(w http.ResponseWriter, r *http.Request) {
 	convs, tasks, records := map[string]bool{}, map[string]bool{}, 0
-	for _, raw := range s.ledger.list() {
+	for _, raw := range s.ledger.List() {
 		var rec map[string]any
 		if jsonUnmarshal(raw, &rec) != nil {
 			continue
@@ -304,7 +302,7 @@ func (s *Server) handleAITokenStats(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAITokenDetail(w http.ResponseWriter, r *http.Request) {
 	scopeID := pathValue(r, "scope_id")
 	out := []any{}
-	for _, raw := range s.ledger.list() {
+	for _, raw := range s.ledger.List() {
 		var rec map[string]any
 		if jsonUnmarshal(raw, &rec) == nil && fmt.Sprint(rec["scope_id"]) == scopeID {
 			out = append(out, rec)
@@ -316,7 +314,9 @@ func (s *Server) handleAITokenDetail(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStorageInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"backend": map[bool]string{true: "Postgres", false: "SQLite"}[s.cfg.PGDSN != ""],
-		"db_path": s.cfg.DBPath, "units": 17,
+		"db_path": s.cfg.DBPath,
+		"units":   s.state.UnitCount(),
+		"dirty":   s.state.Pending(),
 	})
 }
 

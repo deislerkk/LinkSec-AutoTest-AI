@@ -48,6 +48,7 @@ func newGovernanceServer(t *testing.T) (*Server, *fakeRunner) {
 	t.Setenv("LINKSEC_DB", filepath.Join(dir, "test.db"))
 	t.Setenv("LINKSEC_SECRET", "governance-test-secret")
 	t.Setenv("LINKSEC_INTERNAL_TOKEN", "")
+	t.Setenv("LINKSEC_FLUSH_MS", "0")
 	s, err := New(config.FromEnv())
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +145,7 @@ func TestGovernedRouteRejectsForgedApprovalHeader(t *testing.T) {
 	}
 
 	var approval map[string]any
-	if !s.approvals.get(aid, &approval) {
+	if !s.approvals.Get(aid, &approval) {
 		t.Fatal("approval not stored")
 	}
 	if approval["action_id"] != "terminal.exec" {
@@ -166,7 +167,7 @@ func TestGovernedRouteRejectsForgedApprovalHeader(t *testing.T) {
 	if got := runner.calls(); len(got) != 1 || got[0] != "echo safe" {
 		t.Fatalf("runner calls = %v, want exactly [echo safe]", got)
 	}
-	if !s.approvals.get(aid, &approval) {
+	if !s.approvals.Get(aid, &approval) {
 		t.Fatal("approval disappeared")
 	}
 	if approval["status"] != "executed" || approval["http_status"] != float64(http.StatusOK) {
@@ -190,7 +191,7 @@ func TestGovernanceBlocksDangerousCommandBeforeApproval(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "危险操作") {
 		t.Errorf("body = %s, want dangerous-command reason", w.Body.String())
 	}
-	if len(s.approvals.list()) != 0 {
+	if len(s.approvals.List()) != 0 {
 		t.Error("dangerous command must not create an approval")
 	}
 	if got := len(runner.calls()); got != 0 {

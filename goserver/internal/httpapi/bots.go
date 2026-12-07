@@ -30,7 +30,7 @@ func (s *Server) handleBotsTypes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListBots(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.bots.list())
+	writeJSON(w, 200, s.bots.List())
 }
 
 func (s *Server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
@@ -40,16 +40,15 @@ func (s *Server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 	d["id"] = cid
 	d["enabled"] = true
 	d["created_at"] = nowISO()
-	s.bots.put(cid, d)
+	s.bots.Put(cid, d)
 	s.Audit("bot_create", fmt.Sprintf("创建机器人通道 %v（%v）", d["name"], d["type"]))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
 func (s *Server) handleBotOps(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.bots.get(cid, &c) {
+	if !s.bots.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -60,12 +59,10 @@ func (s *Server) handleBotOps(w http.ResponseWriter, r *http.Request) {
 		for k, v := range d {
 			c[k] = v
 		}
-		s.bots.put(cid, c)
-		s.Persist()
+		s.bots.Put(cid, c)
 		writeJSON(w, 200, c)
 	case http.MethodDelete:
-		s.bots.del(cid)
-		s.Persist()
+		s.bots.Delete(cid)
 		writeJSON(w, 200, map[string]any{"deleted": cid})
 	}
 }
@@ -73,7 +70,7 @@ func (s *Server) handleBotOps(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleBotTest(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.bots.get(cid, &c) {
+	if !s.bots.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -93,7 +90,7 @@ func (s *Server) handleBotSend(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &d)
 	cid := orStr(d["channel_id"], "")
 	var c map[string]any
-	if cid != "" && !s.bots.get(cid, &c) {
+	if cid != "" && !s.bots.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "通道不存在"})
 		return
 	}
@@ -120,13 +117,13 @@ func (s *Server) registerApprovals(r *gov.Router) {
 }
 
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.approvals.list())
+	writeJSON(w, 200, s.approvals.List())
 }
 
 func (s *Server) handleGetApproval(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.approvals.get(aid, &a) {
+	if !s.approvals.Get(aid, &a) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -149,7 +146,7 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 	// 在同一把锁内完成 pending → executing 的状态迁移，避免并发重复执行。
 	s.approvalMu.Lock()
 	var a map[string]any
-	if !s.approvals.get(aid, &a) {
+	if !s.approvals.Get(aid, &a) {
 		s.approvalMu.Unlock()
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
@@ -167,7 +164,7 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 	a["status"] = "executing"
 	a["decided_by"] = u.Username
 	a["decided_at"] = nowISO()
-	s.approvals.put(aid, a)
+	s.approvals.Put(aid, a)
 	s.approvalMu.Unlock()
 
 	// 治理执行：直接调用领域执行器（不构造 HTTP 请求、不回环、不信任客户端头）。
@@ -186,12 +183,11 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 		a["status"] = "failed"
 		a["result"] = label
 	}
-	s.approvals.put(aid, a)
+	s.approvals.Put(aid, a)
 	s.approvalMu.Unlock()
 
 	s.Audit("approval_approve", "审批单 "+aid+" 已通过（执行："+fmt.Sprint(a["status"])+"）")
 	s.Audit("approval_exec", "审批单 "+aid+" 执行结果："+label)
-	s.Persist()
 	writeJSON(w, 200, a)
 }
 
@@ -210,7 +206,7 @@ func (s *Server) handleApprovalDeny(w http.ResponseWriter, r *http.Request) {
 	s.approvalMu.Lock()
 	defer s.approvalMu.Unlock()
 	var a map[string]any
-	if !s.approvals.get(aid, &a) {
+	if !s.approvals.Get(aid, &a) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -222,8 +218,7 @@ func (s *Server) handleApprovalDeny(w http.ResponseWriter, r *http.Request) {
 	a["decided_by"] = u.Username
 	a["result"] = "denied"
 	a["decided_at"] = nowISO()
-	s.approvals.put(aid, a)
+	s.approvals.Put(aid, a)
 	s.Audit("approval_deny", "审批单 "+aid+" 已驳回")
-	s.Persist()
 	writeJSON(w, 200, a)
 }

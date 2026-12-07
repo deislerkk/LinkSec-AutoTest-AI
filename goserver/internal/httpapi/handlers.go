@@ -34,7 +34,6 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("auth_login", "用户 "+u.Username+" 登录")
-	s.Persist()
 	writeJSON(w, 200, map[string]any{
 		"token": token, "must_change_password": u.MustChangePwd,
 		"user": map[string]any{"id": u.ID, "name": u.Name, "role": u.Role, "username": u.Username},
@@ -64,7 +63,6 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("auth_password", "用户 "+u.Username+" 修改密码（旧令牌已吊销）")
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -102,7 +100,6 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("user_create", "创建用户 "+u.Username+"（"+u.Role+"）")
-	s.Persist()
 	writeJSON(w, 201, model.PublicUser(u))
 }
 
@@ -116,7 +113,6 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("user_delete", "删除用户 "+pathValue(r, "username"))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"deleted": pathValue(r, "username")})
 }
 
@@ -152,7 +148,6 @@ func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("role_create", "创建角色 "+rl.ID+"（"+rl.Name+"）")
-	s.Persist()
 	writeJSON(w, 201, rl)
 }
 
@@ -171,7 +166,6 @@ func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("role_update", "更新角色 "+rl.ID)
-	s.Persist()
 	writeJSON(w, 200, rl)
 }
 
@@ -181,7 +175,6 @@ func (s *Server) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Audit("role_delete", "删除角色 "+pathValue(r, "rid"))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"deleted": pathValue(r, "rid")})
 }
 
@@ -206,9 +199,13 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	for k, v := range d {
 		s.settings[k] = v
 	}
+	snapshot := model.Settings{}
+	for k, v := range s.settings {
+		snapshot[k] = v
+	}
 	s.mu.Unlock()
+	s.settingsUnit.Put("items", snapshot)
 	s.Audit("settings_update", "系统设置已保存")
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -240,10 +237,8 @@ func (s *Server) handleCreateScan(w http.ResponseWriter, r *http.Request) {
 		if chain, err := s.buildChainFromScan(sid); err == nil {
 			s.Audit("chain_auto_build", "扫描 "+sid+" 自动构建攻击链 "+fmt.Sprint(chain["id"]))
 		}
-		s.Persist()
 	}()
 	s.Audit("scan_create", "创建扫描任务 "+sid+"，目标 "+d.Target)
-	s.Persist()
 	writeJSON(w, 201, map[string]any{"scan_id": sid, "status": "started", "target": d.Target})
 }
 

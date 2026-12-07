@@ -26,7 +26,7 @@ func (s *Server) registerAgents(r *gov.Router) {
 
 func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
 	items := []any{}
-	for _, raw := range s.agents.list() {
+	for _, raw := range s.agents.List() {
 		var a map[string]any
 		if jsonUnmarshal(raw, &a) == nil {
 			items = append(items, a)
@@ -44,7 +44,7 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var exists map[string]any
-	if s.agents.get(aid, &exists) {
+	if s.agents.Get(aid, &exists) {
 		writeJSON(w, 400, map[string]any{"error": "智能体已存在"})
 		return
 	}
@@ -56,16 +56,15 @@ func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	d["builtin"] = false
 	d["enabled"] = true
 	d["created_at"] = nowISO()
-	s.agents.put(aid, d)
+	s.agents.Put(aid, d)
 	s.Audit("agent_create", fmt.Sprintf("创建智能体 %s（%v）", aid, d["name"]))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
 func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.agents.get(aid, &a) {
+	if !s.agents.Get(aid, &a) {
 		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
 		return
 	}
@@ -77,16 +76,15 @@ func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a["updated_at"] = nowISO()
-	s.agents.put(aid, a)
+	s.agents.Put(aid, a)
 	s.Audit("agent_update", "更新智能体 "+aid)
-	s.Persist()
 	writeJSON(w, 200, a)
 }
 
 func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.agents.get(aid, &a) {
+	if !s.agents.Get(aid, &a) {
 		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
 		return
 	}
@@ -94,23 +92,21 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "内置智能体不可删除（可禁用）"})
 		return
 	}
-	s.agents.del(aid)
+	s.agents.Delete(aid)
 	s.Audit("agent_delete", "删除智能体 "+aid)
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"deleted": aid})
 }
 
 func (s *Server) handleToggleAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.agents.get(aid, &a) {
+	if !s.agents.Get(aid, &a) {
 		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
 		return
 	}
 	a["enabled"] = !boolOf(a["enabled"])
-	s.agents.put(aid, a)
+	s.agents.Put(aid, a)
 	s.Audit("agent_toggle", fmt.Sprintf("智能体 %s → %v", aid, a["enabled"]))
-	s.Persist()
 	writeJSON(w, 200, a)
 }
 
@@ -118,7 +114,7 @@ func (s *Server) handleToggleAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.agents.get(aid, &a) {
+	if !s.agents.Get(aid, &a) {
 		writeJSON(w, 404, map[string]any{"error": "智能体不存在"})
 		return
 	}
@@ -141,7 +137,6 @@ func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 	result := s.runAgentWithWhitelist(aid, a, goal)
 	s.recordAgentRun("agent", aid, orStr(a["name"], aid), goal, result)
 	s.Audit("agent_run", fmt.Sprintf("智能体 %s（%v）执行：%s", aid, a["name"], truncStr(goal, 60)))
-	s.Persist()
 	writeJSON(w, 200, result)
 }
 
@@ -199,6 +194,7 @@ func (s *Server) recordAgentRun(kind, agentID, agentName, goal string, result ma
 	if len(s.agentRuns) > 100 {
 		s.agentRuns = s.agentRuns[:100]
 	}
+	s.agentRunsUnit.Put("items", s.agentRuns)
 }
 
 func (s *Server) handleOrchestrateAgents(w http.ResponseWriter, r *http.Request) {
@@ -219,7 +215,7 @@ func (s *Server) handleOrchestrateAgents(w http.ResponseWriter, r *http.Request)
 	names := []string{}
 	for _, aid := range d.Agents {
 		var a map[string]any
-		if s.agents.get(aid, &a) && boolOf(a["enabled"]) {
+		if s.agents.Get(aid, &a) && boolOf(a["enabled"]) {
 			selected = append(selected, a)
 			names = append(names, fmt.Sprint(a["name"]))
 		}
@@ -240,11 +236,10 @@ func (s *Server) handleOrchestrateAgents(w http.ResponseWriter, r *http.Request)
 		"success": true, "mode": d.Mode, "goal": d.Goal,
 		"agents": names, "parts": parts,
 		"summary": fmt.Sprintf("综合 %d 个智能体分工结论：目标暴露面与风险项已按 P0/P1/P2 分级，修复路线图随报告交付。", len(parts)),
-		"usage": map[string]any{"estimated": true},
+		"usage":   map[string]any{"estimated": true},
 	}
 	s.recordAgentRun("orchestrate", strings.Join(d.Agents, ","), fmt.Sprintf("编排中心（%d 智能体）", len(selected)), d.Goal, result)
 	s.Audit("agent_orchestrate", fmt.Sprintf("编排中心 %s：%s", d.Mode, strings.Join(d.Agents, ",")))
-	s.Persist()
 	writeJSON(w, 200, result)
 }
 
@@ -382,7 +377,7 @@ func (s *Server) handleToolsInstall(w http.ResponseWriter, r *http.Request) {
 	s.Audit("tool_install", "工具安装 "+d.Tool+"：返回手工命令（非 root）")
 	writeJSON(w, 200, map[string]any{
 		"tool": d.Tool, "ok": false,
-		"message": "当前非 root，无法自动安装。请执行：" + installCmdFor(d.Tool),
+		"message":     "当前非 root，无法自动安装。请执行：" + installCmdFor(d.Tool),
 		"install_cmd": installCmdFor(d.Tool),
 	})
 }

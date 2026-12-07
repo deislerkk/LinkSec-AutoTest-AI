@@ -33,3 +33,31 @@
 **命令执行接缝（Runner）**
 : `gov.Runner`：终端命令执行的接口。生产实现 `gov.ShellRunner` 带超时与
   `WaitDelay`；测试注入假实现，避免真实 shell 命令拖住测试机。
+
+## 状态与持久化
+
+**记录（Record）**
+: 状态的最小持久化单位，由 `(unit, key)` 定位。`state.Unit.Put/Delete` 只标记
+  一条记录为脏；持久化接缝不再接受「整单元快照」。
+
+**状态模块（State Store）**
+: `state.Store`：拥有进程内记录、脏集合与落盘时机。请求结束由 `flushAfter`
+  调用 `Flush`，扫描等后台路径由定时器调用；handler 不决定何时写盘。
+
+**脏集合（Dirty Set）**
+: 已变更但尚未写后端的记录集合。`Flush` 取走当前脏集合并逐条写穿；写盘期间
+  的新变更留在下一批，写失败的记录重新标脏。
+
+**写穿（Write-through）**
+: 变更先写内存并标记脏记录，`Flush` 才写后端。写入量与本次变更的记录数成正比，
+  与平台总数据量无关。
+
+**扫描日志流（Scan Log Stream）**
+: 扫描日志是独立单元 `scan_logs` 中的逐条记录（key 为 `scanID/序号`）；
+  扫描元数据在 `scans` 单元。追加一条日志只写一条新记录，改一条知识或用户
+  不会重写任何扫描日志。
+
+**记录写入接缝（Store Backend）**
+: `store.Backend`：`Units` / `All` / `Put` / `Delete` / `Close`。SQLite 与
+  Postgres 是同一接缝的两个适配器；旧版 `kv` 单元快照在打开时导入记录，
+  正常关闭时压缩回去。

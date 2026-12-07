@@ -71,9 +71,9 @@ type llmMsg struct {
 type llmChatResp struct {
 	Choices []struct {
 		Message struct {
-			Content      string `json:"content"`
-			Reasoning    string `json:"reasoning_content"`
-			ToolCalls    []struct {
+			Content   string `json:"content"`
+			Reasoning string `json:"reasoning_content"`
+			ToolCalls []struct {
 				ID       string `json:"id"`
 				Function struct {
 					Name      string `json:"name"`
@@ -157,7 +157,10 @@ func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
 	if len(sc.Hosts) == 0 {
 		return nil, fmt.Errorf("未发现主机，无法构建攻击链")
 	}
-	type edge struct{ From, To, Kind string; Weight int }
+	type edge struct {
+		From, To, Kind string
+		Weight         int
+	}
 	nodes := []map[string]any{}
 	edges := []edge{}
 	addNode := func(kind, id, label string, meta map[string]any) {
@@ -216,7 +219,7 @@ func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
 	steps := []map[string]any{}
 	for _, n := range nodes {
 		steps = append(steps, map[string]any{"action": n["label"], "target": sc.Target,
-			"result": "自动构建（基于真实扫描证据）",
+			"result":    "自动构建（基于真实扫描证据）",
 			"timestamp": firstNonEmpty(sc.FinishedAt, sc.StartedAt)})
 	}
 	level := "low"
@@ -226,14 +229,14 @@ func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
 		level = "medium"
 	}
 	chain := map[string]any{
-		"id": "auto-" + sc.ID,
-		"name": fmt.Sprintf("自动攻击链 · %s · %s", sc.Target, sc.ProfileName),
+		"id":      "auto-" + sc.ID,
+		"name":    fmt.Sprintf("自动攻击链 · %s · %s", sc.Target, sc.ProfileName),
 		"scan_id": sc.ID, "status": "verified", "risk_level": level, "risk_score": risk,
 		"auto": true, "steps": steps, "graph": map[string]any{"nodes": nodes, "edges": edges},
-		"evidence": map[string]any{"tools_used": sc.ToolsUsed, "hosts": len(sc.Hosts)},
+		"evidence":   map[string]any{"tools_used": sc.ToolsUsed, "hosts": len(sc.Hosts)},
 		"created_at": firstNonEmpty(sc.FinishedAt, sc.StartedAt),
 	}
-	s.chains.put(fmt.Sprint(chain["id"]), chain)
+	s.chains.Put(fmt.Sprint(chain["id"]), chain)
 	return chain, nil
 }
 
@@ -257,7 +260,6 @@ func (s *Server) handleChainAutoBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	g := chain["graph"].(map[string]any)
 	s.Audit("chain_auto_build", fmt.Sprintf("自动构建攻击链 %v（%d 节点）", chain["id"], len(anySlice(g["nodes"]))))
-	s.Persist()
 	writeJSON(w, 201, chain)
 }
 
@@ -267,7 +269,7 @@ func (s *Server) agentFactTools(a map[string]any) (upsert, record, getFacts func
 		// 绑定最近项目黑板（正式版按会话项目绑定）
 		var projID string
 		var proj map[string]any
-		for _, raw := range s.projects.list() {
+		for _, raw := range s.projects.List() {
 			var p map[string]any
 			if jsonUnmarshal(raw, &p) == nil {
 				projID, proj = fmt.Sprint(p["id"]), p
@@ -283,12 +285,12 @@ func (s *Server) agentFactTools(a map[string]any) (upsert, record, getFacts func
 		}
 		facts[orStr(p["fact_key"], "")] = map[string]any{
 			"category": orStr(p["category"], "note"),
-			"summary": orStr(p["summary"], ""), "body": orStr(p["body"], ""),
+			"summary":  orStr(p["summary"], ""), "body": orStr(p["body"], ""),
 			"updated_at": nowISO(),
 		}
 		proj["facts"] = facts
 		proj["updated_at"] = nowISO()
-		s.projects.put(projID, proj)
+		s.projects.Put(projID, proj)
 		s.Audit("project_fact", "事实落库："+orStr(p["fact_key"], ""))
 		return "已写入事实 " + orStr(p["fact_key"], "")
 	}
@@ -308,7 +310,7 @@ func (s *Server) agentFactTools(a map[string]any) (upsert, record, getFacts func
 	}
 	getFacts = func(p map[string]any) string {
 		var out []string
-		for _, raw := range s.projects.list() {
+		for _, raw := range s.projects.List() {
 			var pr map[string]any
 			if jsonUnmarshal(raw, &pr) != nil {
 				continue

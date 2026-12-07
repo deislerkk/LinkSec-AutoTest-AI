@@ -101,14 +101,13 @@ func (s *Server) openApproval(ar gov.ApprovalRequest) (string, error) {
 	if requester == "" {
 		requester = "anonymous"
 	}
-	s.approvals.put(aid, map[string]any{
+	s.approvals.Put(aid, map[string]any{
 		"id": aid, "action_id": ar.Action.ID, "display": ar.Action.Display,
 		"method": ar.Method, "path": ar.Path, "query_string": ar.Query,
 		"params": ar.Params, "requester": requester, "status": "pending",
 		"json_body": ar.Body, "created_at": nowISO(),
 		"decided_by": nil, "result": nil,
 	})
-	s.Persist()
 	return aid, nil
 }
 
@@ -194,7 +193,7 @@ func (s *Server) writeExecError(w http.ResponseWriter, err error) {
 func (s *Server) execC2Command(_ context.Context, in gov.Input) (any, error) {
 	sid := in.Params["sid"]
 	var rec map[string]any
-	if !s.c2.get(sid, &rec) {
+	if !s.c2.Get(sid, &rec) {
 		return nil, notFound("会话不存在")
 	}
 	cmd := map[string]any{
@@ -204,9 +203,8 @@ func (s *Server) execC2Command(_ context.Context, in gov.Input) (any, error) {
 	cmds, _ := rec["commands"].([]any)
 	rec["commands"] = append(cmds, cmd)
 	rec["last_seen"] = nowISO()
-	s.c2.put(sid, rec)
+	s.c2.Put(sid, rec)
 	s.Audit("c2_command", fmt.Sprintf("C2 指令下发：%v", in.Body["command"]))
-	s.Persist()
 	return execResult{Status: http.StatusCreated, Body: cmd}, nil
 }
 
@@ -230,7 +228,7 @@ func (s *Server) execC2Payload(_ context.Context, in gov.Input) (any, error) {
 func (s *Server) execWebshellExec(_ context.Context, in gov.Input) (any, error) {
 	wid := in.Params["wid"]
 	var rec map[string]any
-	if !s.webshells.get(wid, &rec) {
+	if !s.webshells.Get(wid, &rec) {
 		return nil, notFound("不存在")
 	}
 	command := orStr(in.Body["command"], "")
@@ -259,7 +257,7 @@ func (s *Server) execTerminal(ctx context.Context, in gov.Input, event string) (
 func (s *Server) execSkill(_ context.Context, in gov.Input) (any, error) {
 	sid := in.Params["sid"]
 	var k map[string]any
-	if !s.skills.get(sid, &k) {
+	if !s.skills.Get(sid, &k) {
 		return nil, notFound("不存在")
 	}
 	s.Audit("skill_execute", "执行技能 "+orStr(k["name"], sid))
@@ -300,8 +298,7 @@ func bodyMap(v any) map[string]any {
 // reconcileApprovals 把重启前停在 executing 的审批单标记为失败：
 // 进程已中断，无法证明动作执行完成，不能留下永久卡住的审批单。
 func (s *Server) reconcileApprovals() {
-	changed := false
-	for _, raw := range s.approvals.list() {
+	for _, raw := range s.approvals.List() {
 		var a map[string]any
 		if json.Unmarshal(raw, &a) != nil || a["status"] != "executing" {
 			continue
@@ -313,10 +310,6 @@ func (s *Server) reconcileApprovals() {
 		a["status"] = "failed"
 		a["result"] = "执行中断（服务重启）"
 		a["http_status"] = nil
-		s.approvals.put(id, a)
-		changed = true
-	}
-	if changed {
-		s.saveUnit("approvals", s.approvals.snapshot())
+		s.approvals.Put(id, a)
 	}
 }

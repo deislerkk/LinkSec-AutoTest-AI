@@ -38,7 +38,7 @@ func (s *Server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 	atype, risk := q.Get("type"), q.Get("risk")
 	page, per := atoiDefault(q.Get("page"), 1), atoiDefault(q.Get("per_page"), 50)
 	items := []any{}
-	for _, raw := range s.assets.list() {
+	for _, raw := range s.assets.List() {
 		var a map[string]any
 		if jsonUnmarshal(raw, &a) != nil {
 			continue
@@ -68,7 +68,7 @@ func (s *Server) handleCreateAsset(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
 	// 去重（对齐 asset_store：同 type+value 返回 duplicate）
-	for _, raw := range s.assets.list() {
+	for _, raw := range s.assets.List() {
 		var a map[string]any
 		if jsonUnmarshal(raw, &a) == nil && a["type"] == d["type"] && a["value"] == d["value"] {
 			writeJSON(w, 200, map[string]any{"asset": a, "duplicate": true})
@@ -84,15 +84,14 @@ func (s *Server) handleCreateAsset(w http.ResponseWriter, r *http.Request) {
 	if d["tags"] == nil {
 		d["tags"] = []any{}
 	}
-	s.assets.put(aid, d)
+	s.assets.Put(aid, d)
 	s.Audit("asset_create", fmt.Sprintf("新增资产 %v:%v", d["type"], d["value"]))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
 func (s *Server) handleAssetsStats(w http.ResponseWriter, r *http.Request) {
 	stats := map[string]any{"total": 0, "by_type": map[string]int{}, "by_risk": map[string]int{}}
-	for _, raw := range s.assets.list() {
+	for _, raw := range s.assets.List() {
 		var a map[string]any
 		if jsonUnmarshal(raw, &a) != nil {
 			continue
@@ -114,7 +113,7 @@ func (s *Server) handleAssetsImport(w http.ResponseWriter, r *http.Request) {
 	created, dup := 0, 0
 	for _, it := range d.Items {
 		exists := false
-		for _, raw := range s.assets.list() {
+		for _, raw := range s.assets.List() {
 			var a map[string]any
 			if jsonUnmarshal(raw, &a) == nil && a["type"] == it["type"] && a["value"] == it["value"] {
 				exists = true
@@ -126,17 +125,16 @@ func (s *Server) handleAssetsImport(w http.ResponseWriter, r *http.Request) {
 		}
 		it["id"] = genID()
 		it["created_at"] = nowISO()
-		s.assets.put(fmt.Sprint(it["id"]), it)
+		s.assets.Put(fmt.Sprint(it["id"]), it)
 		created++
 	}
 	s.Audit("asset_import", fmt.Sprintf("导入资产：新增 %d，重复 %d", created, dup))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"created": created, "duplicates": dup})
 }
 
 func (s *Server) handleAssetsExport(w http.ResponseWriter, r *http.Request) {
 	items := []any{}
-	for _, raw := range s.assets.list() {
+	for _, raw := range s.assets.List() {
 		var a map[string]any
 		if jsonUnmarshal(raw, &a) == nil {
 			items = append(items, a)
@@ -153,7 +151,7 @@ func (s *Server) handleAssetsMerge(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(r, &d)
 	var target map[string]any
-	if !s.assets.get(d.Target, &target) {
+	if !s.assets.Get(d.Target, &target) {
 		writeJSON(w, 404, map[string]any{"error": "目标资产不存在"})
 		return
 	}
@@ -163,7 +161,7 @@ func (s *Server) handleAssetsMerge(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		var src map[string]any
-		if s.assets.get(sid, &src) {
+		if s.assets.Get(sid, &src) {
 			// 合并 vuln_ids / tags
 			vidMap := map[string]bool{}
 			for _, v := range anySlice(target["vuln_ids"]) {
@@ -173,20 +171,19 @@ func (s *Server) handleAssetsMerge(w http.ResponseWriter, r *http.Request) {
 				vidMap[fmt.Sprint(v)] = true
 			}
 			target["vuln_ids"] = mapKeys(vidMap)
-			s.assets.del(sid)
+			s.assets.Delete(sid)
 			merged++
 		}
 	}
-	s.assets.put(d.Target, target)
+	s.assets.Put(d.Target, target)
 	s.Audit("asset_merge", fmt.Sprintf("合并资产 %d 项 → %s", merged, d.Target))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"merged": merged, "asset": target})
 }
 
 func (s *Server) handleAssetOps(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.assets.get(aid, &a) {
+	if !s.assets.Get(aid, &a) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -199,12 +196,10 @@ func (s *Server) handleAssetOps(w http.ResponseWriter, r *http.Request) {
 		for k, v := range d {
 			a[k] = v
 		}
-		s.assets.put(aid, a)
-		s.Persist()
+		s.assets.Put(aid, a)
 		writeJSON(w, 200, a)
 	case http.MethodDelete:
-		s.assets.del(aid)
-		s.Persist()
+		s.assets.Delete(aid)
 		writeJSON(w, 200, map[string]any{"deleted": aid})
 	}
 }
@@ -212,7 +207,7 @@ func (s *Server) handleAssetOps(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAssetLinkVuln(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.assets.get(aid, &a) {
+	if !s.assets.Get(aid, &a) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -223,15 +218,14 @@ func (s *Server) handleAssetLinkVuln(w http.ResponseWriter, r *http.Request) {
 	ids := anySlice(a["vuln_ids"])
 	ids = append(ids, d.VulnID)
 	a["vuln_ids"] = dedupAny(ids)
-	s.assets.put(aid, a)
-	s.Persist()
+	s.assets.Put(aid, a)
 	writeJSON(w, 200, a)
 }
 
 func (s *Server) handleAssetLinkScan(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
 	var a map[string]any
-	if !s.assets.get(aid, &a) {
+	if !s.assets.Get(aid, &a) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -248,14 +242,13 @@ func (s *Server) handleAssetLinkScan(w http.ResponseWriter, r *http.Request) {
 		a["scan_count"] = float64(1)
 	}
 	a["last_scan"] = nowISO()
-	s.assets.put(aid, a)
-	s.Persist()
+	s.assets.Put(aid, a)
 	writeJSON(w, 200, a)
 }
 
 // ── 组件 ───────────────────────────────────────────────────────────
 func (s *Server) handleListComponents(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.components.list())
+	writeJSON(w, 200, s.components.List())
 }
 
 func (s *Server) handleCreateComponent(w http.ResponseWriter, r *http.Request) {
@@ -267,16 +260,15 @@ func (s *Server) handleCreateComponent(w http.ResponseWriter, r *http.Request) {
 	if d["vuln_ids"] == nil {
 		d["vuln_ids"] = []any{}
 	}
-	s.components.put(cid, d)
+	s.components.Put(cid, d)
 	s.Audit("component_create", fmt.Sprintf("新增组件 %v %v", d["name"], d["version"]))
-	s.Persist()
 	writeJSON(w, 201, d)
 }
 
 func (s *Server) handleComponentsStats(w http.ResponseWriter, r *http.Request) {
 	total, withVuln := 0, 0
 	byHost := map[string]int{}
-	for _, raw := range s.components.list() {
+	for _, raw := range s.components.List() {
 		var c map[string]any
 		if jsonUnmarshal(raw, &c) != nil {
 			continue
@@ -309,18 +301,18 @@ func (s *Server) handleComponentsExtract(w http.ResponseWriter, r *http.Request)
 			}
 			key := fmt.Sprintf("%s:%d:%s", h.IP, p.Port, p.Service)
 			found := false
-			for _, raw := range s.components.list() {
+			for _, raw := range s.components.List() {
 				var c map[string]any
 				if jsonUnmarshal(raw, &c) == nil && c["dedup_key"] == key {
 					c["version"] = p.Version
 					c["updated_at"] = nowISO()
-					s.components.put(fmt.Sprint(c["id"]), c)
+					s.components.Put(fmt.Sprint(c["id"]), c)
 					found, updated = true, updated+1
 				}
 			}
 			if !found {
 				cid := genID()
-				s.components.put(cid, map[string]any{
+				s.components.Put(cid, map[string]any{
 					"id": cid, "name": p.Service, "version": p.Version,
 					"host": h.IP, "port": p.Port, "proto": p.Proto,
 					"dedup_key": key, "vuln_ids": []any{},
@@ -331,14 +323,13 @@ func (s *Server) handleComponentsExtract(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	s.Audit("component_extract", fmt.Sprintf("扫描 %s 自动提取组件：新增 %d，更新 %d", d.ScanID, created, updated))
-	s.Persist()
 	writeJSON(w, 200, map[string]any{"created": created, "updated": updated})
 }
 
 func (s *Server) handleComponentOps(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.components.get(cid, &c) {
+	if !s.components.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -351,12 +342,10 @@ func (s *Server) handleComponentOps(w http.ResponseWriter, r *http.Request) {
 		for k, v := range d {
 			c[k] = v
 		}
-		s.components.put(cid, c)
-		s.Persist()
+		s.components.Put(cid, c)
 		writeJSON(w, 200, c)
 	case http.MethodDelete:
-		s.components.del(cid)
-		s.Persist()
+		s.components.Delete(cid)
 		writeJSON(w, 200, map[string]any{"deleted": cid})
 	}
 }
@@ -364,7 +353,7 @@ func (s *Server) handleComponentOps(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleComponentVulns(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
 	var c map[string]any
-	if !s.components.get(cid, &c) {
+	if !s.components.Get(cid, &c) {
 		writeJSON(w, 404, map[string]any{"error": "不存在"})
 		return
 	}
@@ -374,8 +363,7 @@ func (s *Server) handleComponentVulns(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = readJSON(r, &d)
 		c["vuln_ids"] = dedupAny(append(anySlice(c["vuln_ids"]), d.VulnID))
-		s.components.put(cid, c)
-		s.Persist()
+		s.components.Put(cid, c)
 	}
 	writeJSON(w, 200, c["vuln_ids"])
 }

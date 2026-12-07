@@ -93,6 +93,15 @@ func VerifyPassword(pwd, stored string) (bool, bool) {
 	return hmac.Equal(dk, want), false
 }
 
+// Recorder 是用户/角色记录变化的写穿接缝。
+// rbac 只报告哪条记录变了，持久化时机由状态模块决定。
+type Recorder interface {
+	UserChanged(u *model.User)
+	UserRemoved(username string)
+	RoleChanged(r *model.Role)
+	RoleRemoved(id string)
+}
+
 // Manager RBAC 管理器。
 type Manager struct {
 	Users      map[string]*model.User
@@ -101,6 +110,7 @@ type Manager struct {
 	tokenTTL   int64
 	revoked    map[string]bool // 进程内黑名单（指纹）
 	authGetter func() bool     // auth_enabled 读取
+	recorder   Recorder
 }
 
 // New 创建管理器；secret 为空时随机生成（跨进程一致性由调用方保证：env 或持久化）。
@@ -113,11 +123,11 @@ func New(secret string, ttl int64) (*Manager, error) {
 		secret = hex.EncodeToString(b)
 	}
 	m := &Manager{
-		Users:   map[string]*model.User{},
-		Roles:   map[string]*model.Role{},
-		secret:  []byte(secret),
+		Users:    map[string]*model.User{},
+		Roles:    map[string]*model.Role{},
+		secret:   []byte(secret),
 		tokenTTL: ttl,
-		revoked: map[string]bool{},
+		revoked:  map[string]bool{},
 	}
 	m.ensureRoles()
 	return m, nil
@@ -141,6 +151,33 @@ func (m *Manager) ensureRoles() {
 
 // Secret 返回签名密钥（供持久化到 auth_secret 单元）。
 func (m *Manager) Secret() string { return string(m.secret) }
+
+// SetRecorder 装配记录级写穿接缝（启动装载完成后调用一次）。
+func (m *Manager) SetRecorder(r Recorder) { m.recorder = r }
+
+func (m *Manager) recordUser(u *model.User) {
+	if m.recorder != nil {
+		m.recorder.UserChanged(u)
+	}
+}
+
+func (m *Manager) recordUserRemoved(username string) {
+	if m.recorder != nil {
+		m.recorder.UserRemoved(username)
+	}
+}
+
+func (m *Manager) recordRole(r *model.Role) {
+	if m.recorder != nil {
+		m.recorder.RoleChanged(r)
+	}
+}
+
+func (m *Manager) recordRoleRemoved(id string) {
+	if m.recorder != nil {
+		m.recorder.RoleRemoved(id)
+	}
+}
 
 // BindAuth 绑定 auth_enabled 读取器。
 func (m *Manager) BindAuth(getter func() bool) { m.authGetter = getter }
@@ -253,6 +290,7 @@ func (m *Manager) Login(username, password string) (string, *model.User, error) 
 		return "", nil, err
 	}
 	u.LastLogin = time.Now().Format("2006-01-02T15:04:05")
+	m.recordUser(u)
 	return token, u, nil
 }
 
@@ -294,6 +332,7 @@ func (m *Manager) CreateUser(username, password, role, name string) (*model.User
 		u.Name = username
 	}
 	m.Users[username] = u
+	m.recordUser(u)
 	return u, nil
 }
 
@@ -308,6 +347,7 @@ func (m *Manager) DeleteUser(username, by string) error {
 		return fmt.Errorf("用户不存在")
 	}
 	delete(m.Users, username)
+	m.recordUserRemoved(username)
 	return nil
 }
 
@@ -329,6 +369,7 @@ func (m *Manager) ChangePassword(username, old, new string) error {
 	}
 	u.PwdHash = h
 	u.MustChangePwd = false
+	m.recordUser(u)
 	return nil // 改密吊销由 pv 指纹机制自动实现
 }
 
@@ -355,6 +396,7 @@ func (m *Manager) CreateRole(id, name string, perms []string) (*model.Role, erro
 	r := &model.Role{ID: id, Name: name, Perms: dedup(perms), Builtin: false,
 		CreatedAt: time.Now().Format("2006-01-02T15:04:05")}
 	m.Roles[id] = r
+	m.recordRole(r)
 	return r, nil
 }
 
@@ -377,6 +419,7 @@ func (m *Manager) UpdateRole(id string, name *string, perms []string) (*model.Ro
 	if name != nil && *name != "" {
 		r.Name = *name
 	}
+	m.recordRole(r)
 	return r, nil
 }
 
@@ -393,6 +436,7 @@ func (m *Manager) DeleteRole(id string) error {
 		return fmt.Errorf("角色不存在")
 	}
 	delete(m.Roles, id)
+	m.recordRoleRemoved(id)
 	return nil
 }
 
