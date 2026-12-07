@@ -19,6 +19,23 @@
 
 ## 迭代记录
 
+### v4.5.0（2026-12-07）· 完整迭代 🚀（M1 系列落地：治理门控重做 + agent 真循环 + 接缝地基）
+
+- 变更范围：后端（Go）+ 文档
+- 内容（按《M1 及后续详细实现清单 V1.1》执行，每条含拒绝路径验收）：
+  1. **M1-1 治理门控重做（安全 P0，审批绕过漏洞闭环）**：新建 `internal/governance/` 决策模块——四段门（RBAC→功能收敛→危险命令→人机审批）单点决策；`X-Approval-Exec` 头改为与 executing 审批单 `exec_key` 精确匹配（伪造头一律忽略并走正常审批）；审批回放去 HTTP 化（Approve+Execute 直连领域函数）；`exec_key` 一次性、执行后清空；converge/approvalMW 装饰器链删除，收敛为单一 `guard`；危险命令合并 Go 7 条子串 + Python 20+ 基名黑名单（22 类，11/11 拦截回归）
+  2. **M1-4 agent 真循环**：新建 `internal/agentloop/`——`Loop.Run`（工具调用→结果回流→下一轮；max_iters 真正生效、达上限优雅收尾）；LLM 真实适配器（`llmChatTools` 补 tools/tool_choice 并解析 tool_calls）；mock 确定性序列（对齐 Python `_mock_agent`）；`handleAIAgent` 接 `Loop.Run`（目标完整性 400 + 诚实计量：mock 标 estimated、真实按实际用量）
+  3. **M1-2 工具目录统一调用器**：新建 `internal/toolinvoker/`——7 个内部工具唯一 schema 来源 + 统一门控/证据回调；`POST /api/tools/call` 内部工具返回 200（修复 F-TOOL-1「可列不可调」）；get_facts 越界 panic 修复
+  4. **M1-3 扫描引擎接缝**：ToolRunner 注入接缝（fake 测试不装 nmap）；GetScan 值拷贝（杜绝 handler/goroutine 并发写同一指针，StopScan 修正共享指针）；addVuln 加锁；`go test -race` 通过
+  5. **M1-5 记录粒度写穿（第一阶段）**：kvUnit 脏标记 + Persist 只落变更单元（写放大从 15 类全量 → 仅变更类）
+  6. **M2-3 方法论文档化**：`agents/*.md`（13 子代理 + 3 主代理，YAML frontmatter：name/description/tools/max_iterations/kind，正文含授权前置/交接包/禁止嵌套委派铁律）+ `roles/*.yaml` + 加载器 + `GET /api/agents/methodology`
+  7. **M2-5 事实黑板**：分类扩至 9 类（+exploit/note）；项目绑定改为最近更新项目（不再死绑第一个）
+  8. **M2-1 语义迁齐（部分）**：漏洞状态机非法流转强制 400（F-FORK-2）；危险命令语义已随 M1-1 统一
+  9. **M3-1 诚实计量（部分）**：mock 报告生成假 token（234/1993）归零
+  10. **M3-6 pentest 利用评估**：默认 aggressive 配置（含 brute_force → exploit_check 真实执行）；任务书声明「不做爆破/仅扫描」时回落 full_pentest
+- 验收：全量单测 PASS（新增 governance 9 项、agentloop 5 项、httpapi 11 项、methodology 2 项、scanner -race）；`go vet` 0
+- 本阶段未完成（如实备案）：M2-1 Python 只读夹具（31 GET+10 写对照脚本未跑）、M2-2 泛型记录模块、M2-4 真多代理调度、M3-2/3/4/5（攻击链语义/execution_id 韧性/HITL 三模式/工作流画布）
+
 ### v4.4.1（2026-12-07）· 完整迭代 🔧（Kali 虚拟机实测闭环 6 项缺陷 + 部署验证）
 
 - 变更范围：后端（Go）+ 前端版本标记 + 文档
