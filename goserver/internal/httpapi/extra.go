@@ -371,6 +371,41 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 
 	// v4.3.1：扫描类任务真实执行——创建扫描 → 异步运行 → 结果回写任务（修复「创建后无结果返回」）
 	typ := orStr(d["type"], "scan")
+
+	// v4.4.0：自动化渗透任务——自然语言任务书 → 全链路阶段管线（侦察→枚举→验证→利用评估→AI 分析→攻击链→事实→报告）
+	if typ == "pentest" {
+		target := orStr(mapGet(d, "params", "target"), "")
+		if target == "" {
+			d["status"] = "failed"
+			d["error"] = "任务书缺少可执行目标（IP/CIDR/域名/URL）"
+			d["finished_at"] = nowISO()
+			s.tasks.put(tid, d)
+			s.Audit("pentest_failed", "自动化渗透任务 "+tid+" 失败：缺少目标")
+			s.Persist()
+			writeJSON(w, 201, d)
+			return
+		}
+		phases := []any{}
+		for _, ph := range pentestPlan() {
+			phases = append(phases, map[string]any{
+				"id": ph.ID, "name": ph.Name, "goal": ph.Goal, "status": "pending",
+			})
+		}
+		d["plan"] = map[string]any{
+			"summary": "确定性阶段管线：侦察测绘 → 攻击面枚举 → 漏洞验证 → 利用评估（受控）→ AI 分析 → 攻击链构建 → 事实沉淀 → 报告交付",
+			"phases":  phases,
+		}
+		d["progress"] = 0
+		d["logs"] = []any{}
+		d["status"] = "running"
+		s.tasks.put(tid, d)
+		s.Audit("pentest_create", "创建自动化渗透任务 "+tid+"：目标 "+target+"（任务书 "+truncStr(orStr(d["goal"], ""), 60)+"）")
+		s.Persist()
+		writeJSON(w, 201, d)
+		go s.runPentestTask(tid, d)
+		return
+	}
+
 	if typ != "scan" {
 		writeJSON(w, 201, d)
 		return

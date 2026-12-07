@@ -326,7 +326,7 @@ body{font-family:'Inter','JetBrains Mono',-apple-system,sans-serif;letter-spacin
   <div class="logo">
     <div class="logo-icon"><img src="/logo.png" alt="LinkSec"></div>
     <div class="logo-text">LinkSec·<span>AutoTest AI</span></div>
-    <div class="logo-badge">v4.3.1</div>
+    <div class="logo-badge">v4.4.0</div>
   </div>
   <div class="topbar-right">
     <div class="status-dot" id="statusDot"></div>
@@ -1684,20 +1684,26 @@ async function deleteSkill(sid) {
 
 /* ── 任务管理 ─────────────────────────────────────────────────────────────── */
 function pgTasks() {
+  const typeCn={scan:'🔍 扫描',report:'📄 报告',custom:'⚙️ 自定义',pentest:'🕸️ 自动化渗透'};
+  const typeSev={scan:'sb-info',report:'sb-warn',custom:'sb-warn',pentest:'sb-orange'};
+  const running=ST.tasks.some(t=>t.status==='running');
   document.getElementById('mainArea').innerHTML=`
-  <div class="page-header"><div><div class="page-title">任务管理</div><div class="page-subtitle">自动化渗透任务调度</div></div>
+  <div class="page-header"><div><div class="page-title">任务管理</div><div class="page-subtitle">自动化渗透全链路任务调度 · 自然语言任务书 → 分阶段执行 → 证据与报告交付</div></div>
     <div class="header-actions"><button class="btn btn-primary" onclick="showNewTask()"><i class="ti ti-plus"></i>新建任务</button></div>
   </div>
   <div class="content" style="padding-bottom:40px">
+    ${running?`<div style="font-size:10px;color:var(--accent2);margin-bottom:8px">● 有任务执行中，页面自动刷新</div>`:''}
     <div class="panel">
-      <table class="data-table"><thead><tr><th>任务名称</th><th>类型</th><th>状态</th><th>结果</th><th>创建时间</th></tr></thead><tbody>
+      <table class="data-table"><thead><tr><th>任务名称</th><th>类型</th><th>进度</th><th>状态</th><th>结果</th><th>创建时间</th><th>操作</th></tr></thead><tbody>
       ${ST.tasks.length?ST.tasks.map(t=>`<tr>
-        <td style="color:var(--text1);font-weight:500">${esc(t.name)}</td>
-        <td><span class="sev-badge sb-info">${t.type}</span></td>
+        <td style="color:var(--text1);font-weight:500">${esc(t.name)}${t.goal?`<br><span style="font-size:10px;color:var(--text3)">任务书：${esc(t.goal.slice(0,50))}${t.goal.length>50?'…':''}</span>`:''}</td>
+        <td><span class="sev-badge ${typeSev[t.type]||'sb-info'}">${typeCn[t.type]||esc(t.type)}</span></td>
+        <td style="min-width:110px">${t.type==='pentest'?`<div class="prog-bar" style="margin:0"><div class="prog-fill" style="width:${t.progress||0}%;background:linear-gradient(90deg,var(--accent2),var(--accent4))"></div></div><div style="font-size:9px;color:var(--text3);margin-top:2px">${t.progress||0}%</div>`:'—'}</td>
         <td><span class="status-badge ${t.status==='done'?'sb-active':t.status==='running'?'sb-info':t.status==='failed'?'sb-danger':'sb-warn'}">${statusCn[t.status]||t.status}</span></td>
-        <td style="color:var(--text2);font-size:10px;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.result||t.error||'—'}</td>
+        <td style="color:var(--text2);font-size:10px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.error||t.result||'—')}</td>
         <td style="color:var(--text3);font-size:10px">${t.created_at?.slice(0,16).replace('T',' ')||'—'}</td>
-      </tr>`).join(''):`<tr><td colspan="5" style="text-align:center;color:var(--text3);padding:24px">暂无任务</td></tr>`}
+        <td>${t.type==='pentest'?`<button class="btn btn-sm btn-primary" onclick="showPentestDetail('${t.id}')">全链路详情</button>`:'—'}</td>
+      </tr>`).join(''):`<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:24px">暂无任务</td></tr>`}
       </tbody></table>
     </div>
   </div>`;
@@ -1705,15 +1711,31 @@ function pgTasks() {
 
 function showNewTask() {
   openModal('新建任务',`
-    <div class="form-group"><label class="form-label">任务名称</label><input class="form-input" id="tName" placeholder="如：每日自动扫描"></div>
+    <div class="form-group"><label class="form-label">任务名称</label><input class="form-input" id="tName" placeholder="如：Web 资产月度自动化渗透"></div>
     <div class="form-row">
-      <div class="form-group"><label class="form-label">类型</label><select class="form-select" id="tType" style="width:100%"><option value="scan">扫描</option><option value="report">报告</option><option value="custom">自定义</option></select></div>
-      <div class="form-group"><label class="form-label">目标（扫描类）</label><input class="form-input" id="tTarget" placeholder="192.168.1.0/24"></div>
+      <div class="form-group"><label class="form-label">类型</label><select class="form-select" id="tType" style="width:100%" onchange="newTaskTypeChange()">
+        <option value="pentest" selected>🕸️ 自动化渗透（全链路）</option>
+        <option value="scan">扫描</option>
+        <option value="report">报告</option>
+        <option value="custom">自定义</option></select></div>
+      <div class="form-group"><label class="form-label">目标（IP / CIDR / 域名 / URL）</label><input class="form-input" id="tTarget" placeholder="192.168.1.0/24"></div>
     </div>
+    <div class="form-group" id="tGoalWrap"><label class="form-label">任务书（自然语言，描述目标与交付要求）</label>
+      <textarea class="form-textarea" id="tGoal" style="min-height:70px" placeholder="例如：对 192.168.1.0/24 执行完整渗透测试，重点验证 Web 服务漏洞与弱口令，输出攻击链与渗透报告"></textarea></div>
+    <div class="form-group" id="tScopeWrap"><label class="form-label">授权范围（可选）</label><input class="form-input" id="tScope" placeholder="如：仅限 192.168.1.0/24，禁止 DoS 与数据破坏"></div>
+    <div style="font-size:10px;color:var(--text3);margin-bottom:8px;line-height:1.6">自动化渗透任务将按阶段管线执行：侦察测绘 → 攻击面枚举 → 漏洞验证 → 利用评估（受控）→ AI 分析 → 攻击链构建 → 事实沉淀 → 报告交付；全部证据实时留痕，可在「全链路详情」中查看。</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px">
       <button class="btn btn-secondary" onclick="closeModal()">取消</button>
       <button class="btn btn-primary" onclick="createTask()">创建并执行</button>
     </div>`);
+}
+
+function newTaskTypeChange() {
+  const ty=document.getElementById('tType')?.value;
+  const goal=document.getElementById('tGoalWrap');
+  const scope=document.getElementById('tScopeWrap');
+  if(goal) goal.style.display = ty==='pentest'?'':'none';
+  if(scope) scope.style.display = ty==='pentest'?'':'none';
 }
 
 async function createTask() {
@@ -1721,9 +1743,80 @@ async function createTask() {
   if(!name){toast('任务名称不能为空','err');return;}
   const type=document.getElementById('tType')?.value;
   const target=document.getElementById('tTarget')?.value?.trim();
-  const d=await api('/tasks',{method:'POST',body:JSON.stringify({name,type,params:{target}})});
-  if(d){toast('任务已创建','ok');closeModal();await refresh();pgTasks();}
+  const body={name,type,params:{target}};
+  if(type==='pentest'){
+    const goal=document.getElementById('tGoal')?.value?.trim();
+    const scope=document.getElementById('tScope')?.value?.trim();
+    if(!target){toast('自动化渗透任务必须填写目标','err');return;}
+    body.goal=goal||(`对 ${target} 执行自动化渗透测试并交付报告`);
+    if(scope) body.params.scope=scope;
+  }
+  const d=await api('/tasks',{method:'POST',body:JSON.stringify(body)});
+  if(d){
+    toast(type==='pentest'?'自动化渗透任务已启动，开始分阶段执行':'任务已创建','ok');
+    closeModal();await refresh();pgTasks();
+    if(type==='pentest' && d.status!=='failed') startTaskPoll(d.id);
+  }
   else toast('创建失败','err');
+}
+
+/* v4.4.0：任务进度轮询（执行中每 2s 刷新并重绘任务页） */
+function startTaskPoll(tid) {
+  if(ST.taskPollTimer) clearInterval(ST.taskPollTimer);
+  ST.taskPollTimer=setInterval(async()=>{
+    const d=await api('/tasks/'+tid);
+    if(!d) return;
+    await refresh();
+    if(ST.page==='tasks') pgTasks();
+    if(d.status!=='running' && d.status!=='pending'){ clearInterval(ST.taskPollTimer); ST.taskPollTimer=null; toast('自动化渗透任务已结束','info'); }
+  },2000);
+}
+
+/* v4.4.0：全链路详情弹窗（阶段管线/日志/交付物） */
+async function showPentestDetail(tid) {
+  const t=await api('/tasks/'+tid);
+  if(!t){toast('任务不存在','err');return;}
+  const phCn={pending:'待执行',running:'执行中',done:'完成',skipped:'跳过',failed:'失败'};
+  const phSev={pending:'var(--text3)',running:'var(--accent2)',done:'var(--success)',skipped:'var(--warn)',failed:'var(--danger)'};
+  const phases=(t.plan?.phases||[]).map(p=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--border)">
+    <div class="dot" style="background:${phSev[p.status]||'var(--text3)'};margin-top:4px;flex-shrink:0"></div>
+    <div style="flex:1;min-width:0">
+      <div style="display:flex;gap:8px;align-items:center"><b style="font-size:12px">${esc(p.name)}</b>
+        <span style="font-size:10px;color:${phSev[p.status]||'var(--text3)'}">${phCn[p.status]||esc(p.status)}</span>
+        ${p.evidence?`<span style="font-size:9px;color:var(--accent4)">证据 ${p.evidence}</span>`:''}</div>
+      <div style="font-size:10px;color:var(--text3);margin-top:1px">${esc(p.goal)}</div>
+      ${p.result?`<div style="font-size:10px;color:var(--text2);margin-top:2px">↳ ${esc(p.result)}</div>`:''}
+    </div></div>`).join('');
+  const logs=(t.logs||[]).slice(-30).map(l=>`<div class="t-line"><span class="t-ts">${esc(l.ts)}</span><span class="t-tag ${esc(l.level)}">[${esc((l.level||'').toUpperCase())}]</span><span class="t-msg">${esc(l.message)}</span></div>`).join('');
+  openModal(`全链路详情 — ${esc(t.name)}`,`
+    ${t.plan?.summary?`<div style="font-size:11px;color:var(--accent);background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:8px 10px;margin-bottom:10px;white-space:pre-wrap">${esc(t.plan.summary)}</div>`:''}
+    <div style="font-size:11px;color:var(--text2);margin-bottom:6px">阶段管线（${t.progress||0}% · 主机 ${t.hosts_count||0} · 漏洞 ${t.vulns_count||0} · 风险 ${t.risk_score||0}）</div>
+    ${phases||'<div style="color:var(--text3)">无阶段信息</div>'}
+    <div style="font-size:11px;color:var(--text2);margin:10px 0 6px">执行日志</div>
+    <div class="terminal" style="max-height:150px;overflow-y:auto;font-size:10px">${logs||'<div class="t-dim">暂无日志</div>'}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      ${t.scan_id?`<button class="btn btn-sm btn-secondary" onclick="closeModal();nav('scans')">📡 查看扫描证据</button>`:''}
+      ${t.chain_id?`<button class="btn btn-sm btn-secondary" onclick="closeModal();nav('chains')">🕸️ 攻击链图谱</button>`:''}
+      ${t.scan_id?`<button class="btn btn-sm btn-primary" onclick="showPentestReport('${t.scan_id}')">📄 渗透报告</button>`:''}
+      <button class="btn btn-sm" onclick="closeModal()">关闭</button>
+    </div>`);
+}
+
+async function showPentestReport(scanId) {
+  toast('正在生成报告预览…','info');
+  const d=await api(`/ai/report/${encodeURIComponent(scanId)}/preview`);
+  if(!d?.blocks?.length){toast('报告生成失败','err');return;}
+  const html=d.blocks.slice(0,60).map(b=>{
+    if(b.kind==='heading') return `<div style="font-weight:700;font-size:13px;margin:10px 0 4px">${esc(b.text)}</div>`;
+    if(b.kind==='list') return `<div style="font-size:11px;color:var(--text2);margin:2px 0;padding-left:12px">• ${esc(b.text)}</div>`;
+    return `<div style="font-size:11px;color:var(--text1);margin:4px 0;line-height:1.6">${esc(b.text)}</div>`;
+  }).join('');
+  openModal('渗透测试报告（预览）',`<div style="max-height:60vh;overflow-y:auto;background:var(--bg0);border:1px solid var(--border);border-radius:6px;padding:12px 14px">${html}</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px">
+      <a class="btn btn-sm btn-secondary" style="text-decoration:none" href="${API}/ai/report/${encodeURIComponent(scanId)}/export?format=docx&token=${encodeURIComponent(AUTH_TOKEN)}" download>下载 Word</a>
+      <a class="btn btn-sm btn-secondary" style="text-decoration:none" href="${API}/ai/report/${encodeURIComponent(scanId)}/export?format=pdf&token=${encodeURIComponent(AUTH_TOKEN)}" download>下载 PDF</a>
+      <button class="btn btn-sm" onclick="closeModal()">关闭</button>
+    </div>`);
 }
 
 /* ── AI 分析 ─────────────────────────────────────────────────────────────── */
@@ -2064,7 +2157,7 @@ function pgSettings() {
     <div class="panel" style="margin-top:14px">
       <div class="panel-header"><div class="panel-title"><i class="ti ti-info-circle" style="font-size:13px"></i>平台信息</div></div>
       <div style="padding:16px;display:grid;grid-template-columns:repeat(5,1fr);gap:10px">
-        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v4.3.1'],['后端','Go v4.3.1 + Python 基线'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
+        ${[['平台名称','LinkSec·AutoTest AI'],['版本','v4.4.0'],['后端','Go v4.4.0 + Python 基线'],['AI 模型','多供应商'],['扫描引擎','Kali 工具链']].map(([l,v])=>`
         <div style="background:var(--bg2);border:1px solid var(--border);border-radius:6px;padding:10px 12px">
           <div style="font-size:9px;color:var(--text3);margin-bottom:3px;text-transform:uppercase">${l}</div>
           <div style="font-size:11px;color:var(--text1);font-weight:600">${v}</div>
