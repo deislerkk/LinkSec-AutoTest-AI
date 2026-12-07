@@ -137,7 +137,7 @@ const children = [];
 children.push(new Paragraph({ spacing: { before: 2400 }, alignment: AlignmentType.CENTER, children: [new TextRun({ text: "LinkSec·AutoTest AI", bold: true, size: 60, color: ACCENT, font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 200 }, children: [new TextRun({ text: "自动化渗透测试平台", size: 32, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 1200 }, children: [new TextRun({ text: "安装部署与运维手册", size: 40, bold: true, color: "333333", font: FONT })] }));
-children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.4.0", size: 22, color: "595959", font: FONT })] }));
+children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "版本：v4.4.1", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "部署环境：物理机 / 虚拟机（Kali Linux / Docker）", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 80 }, children: [new TextRun({ text: "文档日期：2026-11-30", size: 22, color: "595959", font: FONT })] }));
 children.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 1200 }, shading: { type: ShadingType.CLEAR, fill: LIGHT }, children: [new TextRun({ text: "本平台仅供已获授权的渗透测试使用。请确保已取得目标系统的书面授权，非法扫描可能违反法律法规。", size: 20, color: "C00000", bold: true, font: FONT })] }));
@@ -196,7 +196,7 @@ children.push(table(
   [2800, 3200, 3000]
 ));
 children.push(h2("1.4　版本与授权声明"));
-children.push(p("当前版本：v4.4.0（后端·Go/Python，界面 v4.4.0），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
+children.push(p("当前版本：v4.4.1（后端·Go/Python，界面 v4.4.1），稳定版为 v3.7.0。本平台仅供合法授权渗透测试使用，使用前须取得目标系统的书面授权。禁止对未授权目标进行任何扫描、爆破或利用行为。"));
 
 children.push(pageBreak());
 
@@ -565,6 +565,7 @@ children.push(bullet("本手册（文档类）随完整版本号更新，纯 UI 
 children.push(table(
   ["迭代记录", "标记号", "范围", "摘要"],
   [
+    ["2026-12-07", "v4.4.1", "后端+前端+demo+文档", "Kali 虚拟机实测闭环 6 项缺陷：扫描阶段终态回写/任务阶段聚合/攻击链节点数/报告主机数/扫描 ID 重启碰撞/URL 目标归一化；部署+全链路验证（任务书→八阶段→真实工具→攻击链→报告）"],
     ["2026-12-07", "v4.4.0", "后端+前端+demo+文档", "自动化渗透全链路任务：自然语言任务书→目标校验→八阶段管线（侦察/攻击面/验证/利用评估/AI 分析/攻击链/事实/报告）→真实执行与证据留痕→报告交付；AI 计划增强；任务页全链路详情；demo 同步"],
     ["2026-12-07", "v4.3.1", "后端+前端+文档", "缺陷修复：扫描类任务真实执行并回写结果；工具自动修复 root 环境真实安装；LLM 配置（供应商预设/默认模型/页面保存）全链路生效 + 设置页草稿保留防自动刷新清空；改密链路（PUT 路由/响应形状/新令牌续期）；SSE done 事件收尾防重连"],
     ["2026-12-01", "v4.3.0", "后端+部署+文档", "MCP 客户端能力：mcp.json 双传输（stdio/streamable HTTP）；确定性门控（enabled/allowlist/32KB 参数/会话预算/超时/50KB 截断落盘）；GET /api/tools 合并清单 + POST /api/tools/call 统一执行；agent 动态接入外部工具并记录证据链；最小可复现示例 scripts/mcp_demo/"],

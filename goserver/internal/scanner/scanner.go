@@ -128,6 +128,16 @@ func (e *Engine) SetScans(m map[string]*model.Scan) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.scans = m
+	// v4.4.2：扫描 ID 计数器续接历史最大值，避免重启后 ID 碰撞（任务→扫描追溯失效）
+	max := 0
+	for id := range m {
+		if n, err := strconv.ParseUint(id, 16, 64); err == nil && int(n) > max {
+			max = int(n)
+		}
+	}
+	if max >= e.nextID {
+		e.nextID = max
+	}
 }
 
 // SetVulns 从存储恢复漏洞。
@@ -250,8 +260,14 @@ func (e *Engine) RunScan(id string) {
 				e.log(s, "info", fmt.Sprintf("[%s] 由 AI 编排层处理", StageNames[stageID]))
 			}
 		}()
-		entry.Status = "done"
-		entry.FinishedAt = time.Now().Format("2006-01-02T15:04:05")
+		// v4.4.2：阶段终态回写切片元素（此前写本地副本导致 stages 恒为 running）
+		idx := len(s.Stages) - 1
+		if containsStr(s.SkippedStages, stageID) {
+			s.Stages[idx].Status = "skipped"
+		} else {
+			s.Stages[idx].Status = "done"
+		}
+		s.Stages[idx].FinishedAt = time.Now().Format("2006-01-02T15:04:05")
 		s.Progress = (i + 1) * 100 / total
 	}
 
@@ -312,6 +328,16 @@ func (e *Engine) StopScan(id string) bool {
 func round1(f float64) float64 {
 	v, _ := strconv.ParseFloat(fmt.Sprintf("%.1f", f), 64)
 	return v
+}
+
+// containsStr 切片是否包含指定字符串（v4.4.2：阶段跳过状态判定）。
+func containsStr(in []string, s string) bool {
+	for _, x := range in {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func dedup(in []string) []string {

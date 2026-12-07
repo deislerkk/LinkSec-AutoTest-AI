@@ -81,9 +81,16 @@ func (s *Server) genReport(scanID string) (string, bool) {
 			})
 		}
 	}
+	// v4.4.2：主机列表归一化（[]model.Host 无法被模板按 []any 计数，导致报告主机数恒为 0）
+	hostList := []any{}
+	for _, h := range sc.Hosts {
+		hostList = append(hostList, map[string]any{
+			"ip": h.IP, "hostname": h.Hostname, "ports": len(h.Ports),
+		})
+	}
 	scan := map[string]any{
 		"target": sc.Target, "profile_name": sc.ProfileName, "status": sc.Status,
-		"hosts": sc.Hosts, "risk_score": sc.RiskScore,
+		"hosts": hostList, "risk_score": sc.RiskScore,
 	}
 	return report.BuildReportMD(scan, vulns, ""), true
 }
