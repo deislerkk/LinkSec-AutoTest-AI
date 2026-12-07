@@ -33,20 +33,17 @@ type entry struct {
 }
 
 // Manager MCP 客户端管理器。
+// 会话预算由 tools.Invoker 统一持有（内部 + 外部合计），本类型只负责连接与传输。
 type Manager struct {
-	cfg       *Config
-	servers   map[string]*entry // 仅含配置中声明的 server（enabled 与 disabled 都在）
-	sessions  map[string]int    // conversationID -> 已调用次数
-	mu        sync.Mutex
-	resultDir string
+	cfg     *Config
+	servers map[string]*entry // 仅含配置中声明的 server（enabled 与 disabled 都在）
 }
 
 // New 按配置路径创建管理器。配置文件不存在时返回空管理器（行为与无 MCP 一致）。
 func New(cfgPath string) (*Manager, error) {
 	m := &Manager{
-		cfg:      &Config{MaxCallsPerSession: 50, CallTimeoutSeconds: 30, ResultDir: "data/tool_results"},
-		servers:  map[string]*entry{},
-		sessions: map[string]int{},
+		cfg:     &Config{MaxCallsPerSession: 50, CallTimeoutSeconds: 30, ResultDir: "data/tool_results"},
+		servers: map[string]*entry{},
 	}
 	cfg, err := LoadConfig(cfgPath)
 	if err != nil {
@@ -57,19 +54,11 @@ func New(cfgPath string) (*Manager, error) {
 		return nil, fmt.Errorf("解析 MCP 配置失败: %w", err)
 	}
 	m.cfg = cfg
-	m.resultDir = cfg.ResultDir
 	for _, sc := range cfg.Servers {
 		sc := sc
 		m.servers[sc.Name] = &entry{cfg: sc}
 	}
 	return m, nil
-}
-
-// SetSessionUsage v4.3.0：设定会话已用外部调用次数（测试与运维诊断用）。
-func (m *Manager) SetSessionUsage(conversationID string, n int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sessions[conversationID] = n
 }
 
 // Config 返回当前生效配置（供 /api/tools 展示与诊断）。

@@ -12,8 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"linksec/goserver/internal/model"
 )
 
 // ── LLM 客户端（openai_compatible；与 Python llm_providers 配置优先级一致）───
@@ -261,75 +259,6 @@ func (s *Server) handleChainAutoBuild(w http.ResponseWriter, r *http.Request) {
 	g := chain["graph"].(map[string]any)
 	s.Audit("chain_auto_build", fmt.Sprintf("自动构建攻击链 %v（%d 节点）", chain["id"], len(anySlice(g["nodes"]))))
 	writeJSON(w, 201, chain)
-}
-
-// ── agent 边渗透边记录工具 ───────────────────────────────────────────
-func (s *Server) agentFactTools(a map[string]any) (upsert, record, getFacts func(map[string]any) string) {
-	upsert = func(p map[string]any) string {
-		// 绑定最近项目黑板（正式版按会话项目绑定）
-		var projID string
-		var proj map[string]any
-		for _, raw := range s.projects.List() {
-			var p map[string]any
-			if jsonUnmarshal(raw, &p) == nil {
-				projID, proj = fmt.Sprint(p["id"]), p
-				break
-			}
-		}
-		if projID == "" {
-			return "项目黑板不可用：暂无项目（事实保留在本次会话结果中）"
-		}
-		facts, _ := proj["facts"].(map[string]any)
-		if facts == nil {
-			facts = map[string]any{}
-		}
-		facts[orStr(p["fact_key"], "")] = map[string]any{
-			"category": orStr(p["category"], "note"),
-			"summary":  orStr(p["summary"], ""), "body": orStr(p["body"], ""),
-			"updated_at": nowISO(),
-		}
-		proj["facts"] = facts
-		proj["updated_at"] = nowISO()
-		s.projects.Put(projID, proj)
-		s.Audit("project_fact", "事实落库："+orStr(p["fact_key"], ""))
-		return "已写入事实 " + orStr(p["fact_key"], "")
-	}
-	record = func(p map[string]any) string {
-		sev := orStr(p["severity"], "info")
-		cvss := map[string]float64{"critical": 9.5, "high": 7.5, "medium": 5.0, "low": 3.0, "info": 0}[sev]
-		v := &model.Vuln{
-			ID: genID(), Name: orStr(p["name"], ""), CVE: orStr(p["cve"], "AGENT-VERIFIED"),
-			CVSS: cvss, Severity: sev, Service: "AGENT", Host: orStr(p["target"], ""),
-			Description: fmt.Sprintf("%s（影响：%s）", p["poc"], p["impact"]),
-			Remediation: orStr(p["remediation"], ""), Status: "confirmed",
-			Source: "agent-verified",
-		}
-		s.engine.AddVuln(v)
-		s.Audit("vuln_record", "Agent 记录已验证漏洞："+truncStr(v.Name, 60))
-		return "已记录漏洞 " + v.ID + "（" + sev + "）：" + truncStr(v.Name, 60)
-	}
-	getFacts = func(p map[string]any) string {
-		var out []string
-		for _, raw := range s.projects.List() {
-			var pr map[string]any
-			if jsonUnmarshal(raw, &pr) != nil {
-				continue
-			}
-			facts, _ := pr["facts"].(map[string]any)
-			for k, f := range facts {
-				fm, _ := f.(map[string]any)
-				if cat := orStr(p["category"], ""); cat != "" && orStr(fm["category"], "") != cat {
-					continue
-				}
-				out = append(out, fmt.Sprintf("[%v] %v: %s", k, fm["category"], truncStr(orStr(fm["summary"], ""), 120)))
-			}
-		}
-		if len(out) == 0 {
-			return "事实黑板为空"
-		}
-		return "事实黑板：\n" + strings.Join(out[:20], "\n")
-	}
-	return
 }
 
 // ── 真实 LLM 分析接入（analyze / report 文本）─────────────────────────

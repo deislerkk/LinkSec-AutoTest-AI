@@ -71,6 +71,28 @@
 : 引擎内部负责分配漏洞 ID、入库、关联扫描、状态机（`detected` / `confirmed` /
   `exploited` / `remediated`）与风险评分的部分。
 
+## 工具
+
+**工具目录（Tool Catalog）**
+: `tools.Catalog`：工具 schema 的唯一事实来源。内部工具由 `httpapi` 注册
+  （契约、领域实现、所需二进制、超时）；外部 MCP 工具经 `tools.Provider`
+  接缝并入同一目录。`/api/tools` 只序列化这个目录。
+
+**工具调用器（Tool Invoker）**
+: `tools.Invoker.Call`：所有工具调用的唯一执行入口。门控（未知工具、参数、
+  白名单、预算）、内部工具超时、结果截断与证据只在这里施加；外部 MCP 的传输
+  超时由适配器按 server 配置施加。适配器只负责执行。
+
+**工具白名单（Tool Allowlist）**
+: 智能体记录里的 `tools` 二进制名列表。`Catalog.Allowed` 把它翻译成目录工具
+  名：内部工具声明所需二进制，空白名单只放行通用工具（如事实黑板、报告），
+  不放行扫描或爆破。白名单由调用器执行，不是调用方的自觉。
+
+**工具证据（Tool Evidence）**
+: `tools.Evidence`：一次工具调用的独立记录（工具名、来源、发起方、会话、
+  参数/结果摘要、耗时、门控状态）。写入 `tool_evidence` 单元，经
+  `/api/tools/evidence` 独立查询；不寄生在攻击链里。
+
 ## 状态与持久化
 
 **记录（Record）**

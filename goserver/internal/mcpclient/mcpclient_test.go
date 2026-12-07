@@ -3,6 +3,7 @@ package mcpclient
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,7 +34,7 @@ func stdioCfg(allowlist []string) *Config {
 	abs, _ := filepath.Abs("testdata/fake_stdio_server.mjs")
 	return &Config{
 		MaxCallsPerSession: 50,
-		CallTimeoutSeconds: 30,
+		CallTimeoutSeconds: 5,
 		ResultDir:          filepath.Join(os.TempDir(), "mcp_test_results"),
 		Servers: []ServerConfig{{
 			Name: "fake-stdio", Transport: "stdio",
@@ -52,14 +53,18 @@ func TestNoConfig(t *testing.T) {
 	if got := len(m.Tools()); got != 0 {
 		t.Fatalf("无配置时 Tools() 应为空，得到 %d", got)
 	}
-	_, meta, err := m.Call(context.Background(), "x", "y", []byte(`{}`), "c1")
-	if err == nil || !meta.Gated {
-		t.Fatalf("无配置时调用应被门控拒绝，got err=%v meta=%+v", err, meta)
+	res, err := m.Call(context.Background(), "x", "y", []byte(`{}`))
+	if err == nil || !res.Gated || !strings.Contains(res.GateReason, "未在 mcp.json") {
+		t.Fatalf("无配置时调用应被门控拒绝，got err=%v res=%+v", err, res)
+	}
+	if len(m.ExternalTools()) != 0 {
+		t.Fatal("无配置时不应有外部工具")
 	}
 	m.Close()
 }
 
-// TestStdioE2E stdio 传输端到端：握手 → 工具清单 → 调用 → allowlist 门控 → 截断落盘。
+// TestStdioE2E stdio 传输端到端：握手 → 工具清单 → 调用 → allowlist 门控。
+// 预算、参数上限、结果截断与证据由 tools 包的测试覆盖，这里不再重复。
 func TestStdioE2E(t *testing.T) {
 	nodePath(t)
 	cfg := stdioCfg([]string{"echo", "big"}) // secret 不放行
@@ -68,7 +73,7 @@ func TestStdioE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	m.Start(ctx)
 
@@ -77,53 +82,42 @@ func TestStdioE2E(t *testing.T) {
 		t.Fatalf("期望 2 个工具（echo/big），得到 %d：%+v", len(tools), tools)
 	}
 
-	// 正常调用
-	res, meta, err := m.Call(ctx, "fake-stdio", "echo", []byte(`{"text":"hello"}`), "conv1")
+	res, err := m.Call(ctx, "fake-stdio", "echo", []byte(`{"text":"hello"}`))
 	if err != nil {
 		t.Fatalf("Call echo: %v", err)
 	}
-	if res.Content != "echo: hello" || meta.Gated || meta.ElapsedMs < 0 {
-		t.Fatalf("echo 结果异常: res=%+v meta=%+v", res, meta)
-	}
-	if meta.ArgsSummary != `{"text":"hello"}` {
-		t.Fatalf("ArgsSummary 异常: %q", meta.ArgsSummary)
+	if res.Content != "echo: hello" || res.Gated {
+		t.Fatalf("echo 结果异常: %+v", res)
 	}
 
 	// allowlist 门控：secret 未放行
-	_, meta2, err := m.Call(ctx, "fake-stdio", "secret", []byte(`{}`), "conv1")
-	if err == nil || !meta2.Gated || !strings.Contains(meta2.GateReason, "allowlist") {
-		t.Fatalf("secret 应被 allowlist 拒绝: err=%v meta=%+v", err, meta2)
+	res, err = m.Call(ctx, "fake-stdio", "secret", []byte(`{}`))
+	if err == nil || !res.Gated || !strings.Contains(res.GateReason, "allowlist") {
+		t.Fatalf("secret 应被 allowlist 拒绝: err=%v res=%+v", err, res)
 	}
 
-	// 超限结果：截断 + 落盘
-	res3, meta3, err := m.Call(ctx, "fake-stdio", "big", []byte(`{}`), "conv1")
+	// 传输层不截断：结果大小策略在 tools.Invoker。
+	res, err = m.Call(ctx, "fake-stdio", "big", []byte(`{}`))
 	if err != nil {
 		t.Fatalf("Call big: %v", err)
 	}
-	if !res3.Truncated || len(res3.Content) != MaxResultBytes || res3.OverflowPath == "" {
-		t.Fatalf("big 应截断并落盘: res=%+v", res3)
-	}
-	if _, err := os.Stat(res3.OverflowPath); err != nil {
-		t.Fatalf("落盘文件不可读: %v", err)
-	}
-	if meta3.Gated {
-		t.Fatalf("big 调用不应被门控: %+v", meta3)
+	if len(res.Content) < 50*1024 {
+		t.Fatalf("big 结果长度 = %d，传输层不应截断", len(res.Content))
 	}
 
-	// 会话预算：预置已用次数后耗尽
-	m.mu.Lock()
-	m.sessions["conv2"] = m.cfg.MaxCallsPerSession
-	m.mu.Unlock()
-	_, meta4, err := m.Call(ctx, "fake-stdio", "echo", []byte(`{"text":"x"}`), "conv2")
-	if err == nil || !meta4.Gated || !strings.Contains(meta4.GateReason, "上限") {
-		t.Fatalf("预算耗尽应被门控: err=%v meta=%+v", err, meta4)
+	// 未知工具：服务器返回错误，客户端不伪造成功。
+	if _, err := m.Call(ctx, "fake-stdio", "nope", []byte(`{}`)); err == nil {
+		t.Fatal("未知工具应返回错误")
 	}
 
-	// 参数超限
-	bigArgs := []byte(`{"text":"` + strings.Repeat("a", MaxArgsBytes) + `"}`)
-	_, meta5, err := m.Call(ctx, "fake-stdio", "echo", bigArgs, "conv1")
-	if err == nil || !meta5.Gated || !strings.Contains(meta5.GateReason, "参数") {
-		t.Fatalf("参数超限应被门控: err=%v meta=%+v", err, meta5)
+	// tools.Provider 适配器：目录与调用都走同一份实现。
+	ext := m.ExternalTools()
+	if len(ext) != 2 || ext[0].Server != "fake-stdio" {
+		t.Fatalf("ExternalTools 异常: %+v", ext)
+	}
+	out, err := m.CallExternal(ctx, "fake-stdio", "echo", []byte(`{"text":"adapter"}`))
+	if err != nil || out.Content != "echo: adapter" || out.GateReason != "" {
+		t.Fatalf("CallExternal 异常: out=%+v err=%v", out, err)
 	}
 }
 
@@ -131,7 +125,7 @@ func TestStdioE2E(t *testing.T) {
 func TestDisabledServer(t *testing.T) {
 	nodePath(t)
 	abs, _ := filepath.Abs("testdata/fake_stdio_server.mjs")
-	cfg := &Config{MaxCallsPerSession: 50, CallTimeoutSeconds: 30,
+	cfg := &Config{MaxCallsPerSession: 50, CallTimeoutSeconds: 5,
 		Servers: []ServerConfig{{Name: "off", Transport: "stdio", Command: "node",
 			Args: []string{abs}, Enabled: false}}}
 	m, err := New(writeConfig(t, cfg))
@@ -139,13 +133,15 @@ func TestDisabledServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	m.Start(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	m.Start(ctx)
 	if got := len(m.Tools()); got != 0 {
 		t.Fatalf("禁用 server 不应出现在工具清单，得到 %d", got)
 	}
-	_, meta, err := m.Call(context.Background(), "off", "echo", []byte(`{}`), "c")
-	if err == nil || !meta.Gated || !strings.Contains(meta.GateReason, "未启用") {
-		t.Fatalf("禁用 server 调用应被拒绝: err=%v meta=%+v", err, meta)
+	res, err := m.Call(ctx, "off", "echo", []byte(`{}`))
+	if err == nil || !res.Gated || !strings.Contains(res.GateReason, "未启用") {
+		t.Fatalf("禁用 server 调用应被拒绝: err=%v res=%+v", err, res)
 	}
 }
 
@@ -157,29 +153,48 @@ func TestHTTPE2E(t *testing.T) {
 	if err := srv.Start(); err != nil {
 		t.Skip("无法启动假 HTTP 服务器:", err)
 	}
-	defer srv.Process.Kill()
-	time.Sleep(800 * time.Millisecond)
+	t.Cleanup(func() {
+		if srv.Process != nil {
+			_ = srv.Process.Kill()
+			_, _ = srv.Process.Wait()
+		}
+	})
+	// 轮询端口就绪（最多 3s），避免固定 sleep 拖慢测试。
+	ready := false
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		conn, err := net.DialTimeout("tcp", "127.0.0.1:9000", 200*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			ready = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !ready {
+		t.Skip("假 HTTP 服务器未在 3s 内就绪")
+	}
 
-	cfg := &Config{MaxCallsPerSession: 50, CallTimeoutSeconds: 30,
+	cfg := &Config{MaxCallsPerSession: 50, CallTimeoutSeconds: 5,
 		Servers: []ServerConfig{{Name: "fake-http", Transport: "http",
 			URL: "http://127.0.0.1:9000/mcp", Enabled: true}}}
 	m, err := New(writeConfig(t, cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	t.Cleanup(m.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	m.Start(ctx)
 
 	if len(m.Tools()) != 3 {
 		t.Fatalf("HTTP server 应列出 3 个工具，得到 %d", len(m.Tools()))
 	}
-	res, meta, err := m.Call(ctx, "fake-http", "echo", []byte(`{"text":"http-hello"}`), "c1")
+	res, err := m.Call(ctx, "fake-http", "echo", []byte(`{"text":"http-hello"}`))
 	if err != nil {
 		t.Fatalf("HTTP Call: %v", err)
 	}
-	if res.Content != "echo: http-hello" || meta.Gated {
-		t.Fatalf("HTTP echo 异常: res=%+v meta=%+v", res, meta)
+	if res.Content != "echo: http-hello" || res.Gated {
+		t.Fatalf("HTTP echo 异常: %+v", res)
 	}
 }

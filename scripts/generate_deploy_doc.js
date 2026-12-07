@@ -1129,7 +1129,7 @@ children.push(pageBreak());
 // ===== 附录 Q：外部 MCP 工具（v4.3.0） =====
 children.push(h1("附录 Q　外部 MCP 工具（v4.3.0）"));
 children.push(h2("Q.1　功能概述"));
-children.push(p("v4.3.0 为 Go 后端新增 MCP 客户端模块（goserver/internal/mcpclient/）：平台按配置连接外部 MCP 服务器（stdio 与 streamable HTTP 两种传输），把外部 MCP 工具动态注册进 AI 智能体的工具体系，智能体循环可调用外部工具，每次调用（含被门控拒绝的调用）都会记录为攻击链证据节点（证据链 agent-tools-evidence）。"));
+children.push(p("v4.3.0 为 Go 后端新增 MCP 客户端模块（goserver/internal/mcpclient/）：平台按配置连接外部 MCP 服务器（stdio 与 streamable HTTP 两种传输），把外部 MCP 工具动态注册进 AI 智能体的工具体系，智能体循环可调用外部工具，每次调用（含被门控拒绝的调用）都记录为独立的工具证据（tool_evidence 单元，经 /api/tools/evidence 查询），不再写入攻击链。"));
 children.push(p("平台自身不对外提供 MCP 服务端能力，仅作为客户端消费外部 MCP 工具。无 mcp.json 配置文件时平台行为与旧版本完全一致。"));
 children.push(h2("Q.2　配置 mcp.json"));
 children.push(p("配置文件路径：goserver 工作目录下的 mcp.json（可用环境变量 LINKSEC_MCP_CONFIG 指定）。仓库内提供 goserver/mcp.json.example 模板。字段说明："));
@@ -1145,28 +1145,32 @@ children.push(table(
   ],
   [2400, 5000]
 ));
-children.push(p("全局参数：max_calls_per_session（每会话外部调用预算，默认 50）、call_timeout_seconds（单次调用超时，默认 30）、result_dir（超限结果落盘目录，默认 data/tool_results/）。"));
+children.push(p("全局参数：max_calls_per_session（每会话工具调用预算，内部 + 外部合计，默认 50）、call_timeout_seconds（MCP 单次调用传输超时，默认 30）、result_dir（超限工具结果落盘目录，默认 data/tool_results/）。"));
 children.push(h2("Q.3　安全门控（代码级强制）"));
 children.push(table(
   ["门控项", "规则"],
   [
     ["enabled", "enabled=false 的 server 一律拒绝调用（门控原因随响应与证据记录返回）"],
     ["tools_allowlist", "未放行的工具一律拒绝"],
-    ["参数大小", "单次调用参数 JSON 上限 32KB"],
-    ["会话预算", "每 agent 会话外部工具调用次数上限（默认 50）"],
-    ["超时", "单次调用超时（默认 30s，可配）"],
-    ["结果大小", "结果上限 50KB，超出截断并把完整内容落盘到 data/tool_results/"],
+    ["智能体白名单", "智能体运行只允许 tools 白名单翻译结果内的工具；空白名单只放行通用工具，不放行扫描"],
+    ["参数大小", "单次工具调用参数 JSON 上限 32KB（内部 + 外部统一）"],
+    ["会话预算", "每会话工具调用次数上限（内部 + 外部合计，默认 50）"],
+    ["超时", "内部工具默认 30s（nmap_scan 30min）；外部 MCP 按 call_timeout_seconds / server.timeout_seconds"],
+    ["结果大小", "结果上限 50KB，超出截断并把完整内容落盘到 result_dir（默认 data/tool_results/）"],
+    ["证据", "每次调用（含被拒绝）写独立 tool_evidence 记录，GET /api/tools/evidence 可查"],
   ],
   [2400, 5600]
 ));
 children.push(h2("Q.4　API 与示例"));
-children.push(p("两个新 API 仅供内部服务调用（需请求头 X-LinkSec-Internal: <LINKSEC_INTERNAL_TOKEN>，未配置令牌时返回 401）："));
+children.push(p("工具目录 / 调用 / 证据 API 由 RBAC 保护；Python 后端经内部令牌（请求头 X-LinkSec-Internal: <LINKSEC_INTERNAL_TOKEN>）调用："));
 children.push(p("GET /api/tools —— 返回内部工具白名单 + 已启用外部 MCP 工具的 OpenAI function schema 合并清单。"));
 children.push(...code([
   'curl http://127.0.0.1:15001/api/tools -H "X-LinkSec-Internal: <token>"',
   '# {"internal":[7 项],"external":[{"name":"mcp__fs__read_file",...}],"total":...}',
+  'curl "http://127.0.0.1:15001/api/tools/evidence?tool=nmap_scan&limit=20" -H "X-LinkSec-Internal: <token>"',
+  '# {"data":[{"name":"nmap_scan","source":"internal","gated":false,...}],"total":1}',
 ]));
-children.push(p("POST /api/tools/call —— 统一执行入口（name 为外部工具函数名）。响应含 content 与 meta（server/tool/args_summary/result_summary/elapsed_ms/gated/gate_reason）。"));
+children.push(p("POST /api/tools/call —— 统一执行入口（name 为内部工具名或外部 mcp__ 函数名；内部 7 个工具不再返回 400）。响应含 content 与 meta（name/source/server/tool/args_summary/result_summary/elapsed_ms/gated/gate_reason）。"));
 children.push(...code([
   'curl -X POST http://127.0.0.1:15001/api/tools/call \\',
   '  -H "X-LinkSec-Internal: <token>" -H "Content-Type: application/json" \\',
@@ -1180,7 +1184,7 @@ children.push(p("仓库内 scripts/mcp_demo/ 提供端到端演示：接入 file
 children.push(bullet("安装依赖：npm install @modelcontextprotocol/server-filesystem（Node 22+）。"));
 children.push(bullet("配置 mcp.json：启用 fs 服务器并设置 tools_allowlist。"));
 children.push(bullet("启动 goserver（设置 LINKSEC_MCP_CONFIG / LINKSEC_INTERNAL_TOKEN）与 stub LLM。"));
-children.push(bullet("启动 Python 后端（LLM_BASE_URL 指向 stub），创建智能体任务，观察 tool_calls 与证据链 agent-tools-evidence。"));
+children.push(bullet("启动 Python 后端（LLM_BASE_URL 指向 stub），创建智能体任务，观察 tool_calls 与 /api/tools/evidence 的独立证据记录。"));
 children.push(h2("Q.6　已知限制"));
 children.push(bullet("并发：单个 MCP server 的会话串行复用（调用级互斥）；多 server 之间并行。"));
 children.push(bullet("stdio 传输：子进程由平台直接拉起，command 需在 PATH 中（Windows 下注意 npx/npm 脚本需用 cmd 包装或绝对路径）；子进程崩溃后下次调用自动重建会话。"));

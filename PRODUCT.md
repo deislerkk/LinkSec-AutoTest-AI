@@ -43,7 +43,7 @@ LinkSec·AutoTest AI 是一套自托管、全中文的自动化渗透测试平�
 - **扫描与发现**：5 种扫描配置（快速侦察 / 全面渗透 / 激进模式 / 隐匿模式 / Web 应用审计）、8 个阶段类型（discovery、port_scan、service_enum、web_scan、vuln_scan、brute_force、ai_analysis、report）、SSE 实时日志、停止任务。
 - **资产与组件**：域名/IP/端口/服务/软件组件台账，去重合并、CSV/JSON 导入导出、扫描覆盖与漏洞关联。
 - **漏洞与攻击链**：严重度与状态流转（detected→confirmed→exploited→remediated）、攻击链 DAG（nodes/edges/步骤回放）、扫描后基于真实工具执行记录自动建链；两个后端都以“无工具执行即拒绝建链”作为防幻觉门控。
-- **AI 与智能体**：AI 分析、报告生成、single/deep/plan-execute/supervisor 四种编排模式、智能体 CRUD 与工具白名单运行、按任务/对话的 Token 计量；MCP 外部工具经 Go 网关接入，带 enabled 开关、工具白名单、参数大小、调用预算、超时与结果截断门控，调用记录进入证据链。
+- **AI 与智能体**：AI 分析、报告生成、single/deep/plan-execute/supervisor 四种编排模式、智能体 CRUD 与工具白名单运行、按任务/对话的 Token 计量；MCP 外部工具经 Go 网关接入，与内部工具共用同一个工具目录与调用器：enabled 开关、工具白名单、参数大小、调用预算、超时与结果截断只有一套门控，每次调用（含被拒绝）记录为独立的工具证据（`tool_evidence`，可经 `/api/tools/evidence` 查询）。
 - **源码审计**：自然语言需求 → 审计计划 → 异步作业 → 发现表与日志；优先调用外部代码审查 CLI，未安装时回退内置演示 findings。
 - **报告**：AI 报告 + Markdown/HTML/DOCX/PDF 导出；PDF 中文渲染依赖系统 CJK 字体。
 - **平台治理**：RBAC 三角色与自定义角色、登录令牌、审批中心、审计日志、设置开关、机器人通知、SQLite/Postgres 持久化。

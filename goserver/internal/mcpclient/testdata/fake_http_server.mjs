@@ -57,6 +57,9 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET") {
     // 独立 SSE 流：保持连接，供服务端通知（测试中不发消息）
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
+    // 立即写一个注释事件：Node 直到首次 write 才 flush 响应头，
+    // 否则客户端会等 15s 的 keepalive 才拿到 SSE 响应头。
+    res.write(": connected\n\n");
     const keep = setInterval(() => res.write(": keepalive\n\n"), 15000);
     req.on("close", () => clearInterval(keep));
     return;

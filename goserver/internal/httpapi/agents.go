@@ -135,49 +135,51 @@ func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "目标完整性校验失败：任务缺少可执行目标（IP/CIDR/域名/URL）"})
 		return
 	}
-	result := s.runAgentWithWhitelist(aid, a, goal)
+	result := s.runAgentWithWhitelist(r.Context(), aid, a, goal)
 	s.recordAgentRun("agent", aid, orStr(a["name"], aid), goal, result)
 	s.Audit("agent_run", fmt.Sprintf("智能体 %s（%v）执行：%s", aid, a["name"], truncStr(goal, 60)))
 	writeJSON(w, 200, result)
 }
 
-// runAgentWithWhitelist 按白名单执行（mock 编排 + 真实扫描引擎）。
-func (s *Server) runAgentWithWhitelist(aid string, a map[string]any, goal string) map[string]any {
-	whitelist := map[string]bool{}
+// runAgentWithWhitelist 是确定性工具循环（mock 编排 + 真实工具调用）。
+// 与 HTTP /api/tools/call 共用同一个 tools.Invoker：白名单、预算、超时、
+// 截断与证据只有一份实现，智能体不再绕过目录直接启动扫描引擎。
+func (s *Server) runAgentWithWhitelist(ctx context.Context, aid string, a map[string]any, goal string) map[string]any {
+	whitelist := []string{}
 	for _, t := range anySlice(a["tools"]) {
-		whitelist[fmt.Sprint(t)] = true
+		whitelist = append(whitelist, fmt.Sprint(t))
 	}
+	allowed := s.toolCatalog.Allowed(whitelist)
+	conv := "agent:" + aid + ":" + genID()
 	calls := []map[string]any{}
-	hasScan := false
-	for _, t := range []string{"nmap", "masscan", "nikto", "hydra", "enum4linux", "whatweb", "gobuster", "nuclei", "subfinder", "ffuf", "sqlmap", "curl"} {
-		if whitelist[t] {
-			hasScan = true
-		}
+	ok := true
+
+	target := extractTarget(goal)
+	profile := "full_pentest"
+	if strings.Contains(strings.ToLower(goal), "web") || strings.Contains(strings.ToLower(goal), "http") {
+		profile = "web_app_audit"
 	}
-	if hasScan {
-		// 真实调用扫描引擎（对齐 Python agent_run 的 nmap_scan 工具）
-		target := extractTarget(goal)
-		profile := "full_pentest"
-		if strings.Contains(strings.ToLower(goal), "web") || strings.Contains(strings.ToLower(goal), "http") {
-			profile = "web_app_audit"
-		}
-		run := s.engine.Start(scanner.Request{Target: target, Profile: profile})
-		sc := run.Wait(context.Background())
-		calls = append(calls, map[string]any{
-			"tool": "nmap_scan", "params": map[string]any{"target": target, "profile": profile},
-			"result": fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险 %.1f/10",
-				run.ID, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
-		})
+	if contains(allowed, "nmap_scan") {
+		res, call := s.invokeTool(ctx, aid, conv, allowed, "nmap_scan",
+			map[string]any{"target": target, "profile": profile})
+		calls = append(calls, call)
+		ok = ok && !res.Meta.Gated && !res.IsError
 	}
-	if aid == "reporter" || len(whitelist) == 0 {
-		calls = append(calls, map[string]any{
-			"tool": "create_report", "params": map[string]any{"scan_id": "latest"},
-			"result": "五段式报告结构：Executive Summary / Findings / Timeline / Roadmap / Appendix",
-		})
+	// 报告智能体（或没有扫描能力的智能体）对最近一次扫描生成报告；
+	// 没有扫描时工具返回错误，结果如实记录，不再编造五段式文本。
+	if (aid == "reporter" || len(whitelist) == 0) && contains(allowed, "create_report") {
+		res, call := s.invokeTool(ctx, aid, conv, allowed, "create_report",
+			map[string]any{"scan_id": "latest"})
+		calls = append(calls, call)
+		ok = ok && !res.Meta.Gated && !res.IsError
 	}
-	summary := fmt.Sprintf("已按「%v」职责完成 %s 分析（%d 次工具调用，含真实扫描引擎）。", a["role"], truncStr(goal, 40), len(calls))
+
+	summary := fmt.Sprintf("已按「%v」职责完成 %s 分析（%d 次工具调用）。", a["role"], truncStr(goal, 40), len(calls))
+	if !ok {
+		summary = fmt.Sprintf("已按「%v」职责执行 %s（%d 次工具调用，含失败或被门控的调用）。", a["role"], truncStr(goal, 40), len(calls))
+	}
 	return map[string]any{
-		"success": true, "iterations": len(calls), "tool_calls": calls,
+		"success": ok, "iterations": len(calls), "tool_calls": calls,
 		"analysis": summary, "agent": a["name"], "tools_whitelist": a["tools"],
 		"usage": map[string]any{"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "estimated": true},
 	}
@@ -282,6 +284,7 @@ func (s *Server) registerTools(r *gov.Router) {
 	r.HandleFunc("POST /api/tools/install", s.handleToolsInstall)
 	r.HandleFunc("POST /api/tools/repair-all", s.handleToolsRepairAll)
 	r.HandleFunc("GET /api/tools/install-cmd", s.handleToolsInstallCmd)
+	r.HandleFunc("GET /api/tools/evidence", s.handleToolEvidence)
 }
 
 // toolStatus 是工具巡检的唯一事实来源：与扫描阶段共用同一个工具探针。

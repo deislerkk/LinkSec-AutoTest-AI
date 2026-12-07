@@ -26,6 +26,7 @@ import (
 	"linksec/goserver/internal/scanner"
 	"linksec/goserver/internal/state"
 	"linksec/goserver/internal/store"
+	"linksec/goserver/internal/tools"
 )
 
 // Server 应用服务器：内存态由状态模块拥有，写入先标记脏记录，请求结束统一 flush。
@@ -72,8 +73,13 @@ type Server struct {
 	auditUnit     *state.Unit
 	agentRunsUnit *state.Unit
 	agentRuns     []map[string]any
+	toolEvidence  *state.Unit
 
 	mcp *mcpclient.Manager // v4.3.0：外部 MCP 客户端
+
+	// 工具模块：目录是 schema 的唯一来源，调用器是唯一执行入口（ADR-0004）。
+	toolCatalog *tools.Catalog
+	toolInvoker *tools.Invoker
 }
 
 // Option 装配可替换的组件（目前只有扫描引擎）。
@@ -134,6 +140,7 @@ func NewWithBackend(cfg *config.Config, backend store.Backend, opts ...Option) (
 	s.settingsUnit = st.Unit("settings")
 	s.auditUnit = st.Unit("audit")
 	s.agentRunsUnit = st.Unit("agent_runs")
+	s.toolEvidence = st.Unit("tool_evidence")
 	s.engine.SetRecorder(engineRecorder{s: s})
 
 	// auth_secret：env 优先，其次持久化记录，最后生成一次
@@ -203,6 +210,7 @@ func NewWithBackend(cfg *config.Config, backend store.Backend, opts ...Option) (
 		return nil, err
 	}
 	s.mcp = mcpMgr
+	s.setupToolCatalog()
 	go func() {
 		startCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()

@@ -35,6 +35,8 @@ goserver/
     ├── model/            核心数据结构（User/Role/Scan/Vuln…）
     ├── rbac/             无状态签名 token / scrypt / 权限目录 / 角色 CRUD / gate 中间件
     ├── scanner/          扫描引擎（5 配置 8 阶段，v3.12 语义：tools_used/skipped/warnings/failed）
+    ├── tools/            工具目录 + 调用器：schema 唯一来源、统一门控/预算/超时/截断/证据
+    ├── mcpclient/        外部 MCP 传输适配器（实现 tools.Provider，不持有工具策略）
     ├── report/           报告导出（md/html/docx(最小 OOXML)/pdf(图片式+系统 CJK 字体)）
     └── httpapi/          路由与状态装配（114 路由，与 Python 版契约对齐）
 ```
@@ -49,6 +51,15 @@ goserver/
 SQLite/Postgres 的 `store.Backend` 只暴露 `Units / All / Put / Delete / Close`。
 旧版 `kv` 单元快照在启动时导入 `records` 表，正常关闭时压缩回 `kv` 快照，因此
 旧库可以直接启动，Go 进程干净退出后 Python 端仍能读到最新数据。
+
+## 工具目录与调用器
+
+`internal/tools` 是工具层的深模块：`Catalog` 是工具 schema 的唯一来源（内部工具
+在 `httpapi.registerInternalTools` 注册，外部 MCP 工具经 `mcpclient.Manager`
+作为 `Provider` 并入同一目录），`Invoker.Call` 是唯一执行入口，统一施加智能体
+白名单、会话预算（内部 + 外部合计）、内部工具超时、参数上限、结果截断与证据。
+`GET /api/tools` 列目录，`POST /api/tools/call` 调工具，`GET /api/tools/evidence`
+查证据；证据是独立的 `tool_evidence` 记录，不再写入攻击链。
 
 ## 与 Python 版的已知差异（v4.0.0 备案）
 

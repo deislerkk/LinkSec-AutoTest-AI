@@ -7,7 +7,6 @@ import (
 
 	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/report"
-	"linksec/goserver/internal/scanner"
 )
 
 // ── AI 分析 / 报告 / 编排 / agent / token 台账 ────────────────────────
@@ -211,7 +210,7 @@ func (s *Server) handleAIOrchestrate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-// handleAIAgent 自主智能体循环（mock：真实调用扫描引擎工具）。
+// handleAIAgent 自主智能体循环（mock 编排：工具调用走统一目录与调用器）。
 func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
 	var d struct {
 		Goal     string `json:"goal"`
@@ -227,17 +226,18 @@ func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(strings.ToLower(d.Goal), "web") || strings.Contains(strings.ToLower(d.Goal), "http") {
 		profile = "web_app_audit"
 	}
-	run := s.engine.Start(scanner.Request{Target: target, Profile: profile})
-	sc := run.Wait(r.Context())
-	calls := []map[string]any{{
-		"tool": "nmap_scan", "params": map[string]any{"target": target, "profile": profile},
-		"result": fmt.Sprintf("扫描 %s 完成：%s，主机 %d 台，漏洞 %d 个，风险 %.1f/10",
-			run.ID, sc.ProfileName, len(sc.Hosts), len(sc.VulnIDs), sc.RiskScore),
-	}}
+	args := map[string]any{"target": target, "profile": profile}
+	res, call := s.invokeTool(r.Context(), userOr(currentUser(r)), "ai-agent:"+genID(), nil, "nmap_scan", args)
+	calls := []map[string]any{call}
+	success := !res.Meta.Gated && !res.IsError
+	analysis := fmt.Sprintf("已完成对 %s 的 %s 扫描（真实调用扫描引擎）。建议结合漏洞管理页清单按 P0→P1→P2 分级处置。", target, profile)
+	if !success {
+		analysis = "工具调用未完成：" + res.Meta.ResultSummary
+	}
 	s.Audit("ai_agent", "Agent 工具循环："+truncStr(d.Goal, 60))
 	writeJSON(w, 200, map[string]any{
-		"success": true, "iterations": 1, "tool_calls": calls,
-		"analysis": fmt.Sprintf("已完成对 %s 的 %s 扫描（真实调用扫描引擎）。建议结合漏洞管理页清单按 P0→P1→P2 分级处置。", target, profile),
+		"success": success, "iterations": 1, "tool_calls": calls,
+		"analysis": analysis,
 		"usage":    map[string]any{"estimated": true},
 	})
 }
