@@ -120,4 +120,9 @@ func TestChainAIAnalyzeRoute(t *testing.T) {
 	if s.cols.ledger.Len() != 1 {
 		t.Fatalf("token ledger records = %d, want 1", s.cols.ledger.Len())
 	}
+	// 台账记录必须标注 mock 与估算：分析结论是关键词模板，不是模型实测。
+	rec := s.cols.ledger.List()[0]
+	if rec["model"] != "mock" || boolOf(rec["estimated"]) != true {
+		t.Fatalf("mock 台账不诚实: %+v", rec)
+	}
 }

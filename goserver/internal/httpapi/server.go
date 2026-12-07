@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"linksec/goserver/internal/ai"
 	"linksec/goserver/internal/config"
 	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/mcpclient"
@@ -68,15 +69,26 @@ type Server struct {
 	// 工具模块：目录是 schema 的唯一来源，调用器是唯一执行入口（ADR-0004）。
 	toolCatalog *tools.Catalog
 	toolInvoker *tools.Invoker
+
+	// aiProvider 覆盖按设置装配的模型供应商（测试注入假实现，不联网）。
+	// 生产为 nil：每次分析按当前设置从 internal/ai 选择真实或 mock 适配器。
+	aiProvider ai.Provider
 }
 
-// Option 装配可替换的组件（目前只有扫描引擎）。
-// 测试用 scannertest 装配假执行器，扫描全链路不产生真实进程。
+// Option 装配可替换的组件（扫描引擎、模型供应商）。
+// 测试用 scannertest 装配假执行器、用假 Provider 装配 AI 路径，
+// 全链路不启动真实进程，也不联网。
 type Option func(*Server)
 
 // WithEngine 用给定引擎替换默认引擎。
 func WithEngine(e *scanner.Engine) Option {
 	return func(s *Server) { s.engine = e }
+}
+
+// WithAIProvider 用给定供应商替换按设置装配的适配器：测试注入假实现
+// 或失败桩，AI 路径不会联网，也不会因为不可达的供应商挂住测试机。
+func WithAIProvider(p ai.Provider) Option {
+	return func(s *Server) { s.aiProvider = p }
 }
 
 // New 装配服务器：打开存储 → 装载状态 → 建 RBAC/引擎。

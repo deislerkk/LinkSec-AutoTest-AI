@@ -93,6 +93,36 @@
   参数/结果摘要、耗时、门控状态）。写入 `tool_evidence` 单元，经
   `/api/tools/evidence` 独立查询；不寄生在攻击链里。
 
+## AI 与用量
+
+**模型供应商（Provider）**
+: `ai.Provider`：`Chat(ctx, Request) (Response, error)` + `Model()`。生产适配器是
+  OpenAI 兼容 HTTP（HTTP 经 `ai.Doer` 接缝注入，默认 120s 超时）；未配置
+  Key 时装配显式 `Mock` 适配器。两个适配器说明接缝是真实的，测试注入假
+  Provider / 假 Doer，不联网。
+
+**分析模块（Analyzer）**
+: `ai.Analyzer`：一次分析的全部政策——提示词边界、供应商调用、错误分类与
+  用量记账。对外只有 `Analyze` 与 `AnalyzeDeep`（分析与复核两轮，用量相加）。
+  失败返回带类别的 error，不用空字符串表示失败。
+
+**用量（Usage）**
+: `ai.Usage`：输入/输出/合计 token、`Estimated`（估算还是供应商计量）与
+  `Calls`（产生这些用量的调用次数）。用量只有一条来源：供应商响应
+  （mock 适配器按字符数估算并标记 `Estimated=true`），调用方不自己填数字。
+
+**Token 台账（Token Ledger）**
+: `token_records` 单元中的逐条用量记录，经 `ai.Ledger` 接缝写入。每条记录
+  带 `model`、`estimated`、`calls` 与三个 token 数；聚合视图的 `estimated`
+  取并集。分析模块是唯一写入方，handler 不再传 token 数字。
+
+**智能体循环（Agent Loop）**
+: `ai.Agent.Run`：确定性计划（扫描 → 未失败且要求报告时生成报告）+ 观察驱动
+  的停止条件。工具经 `ai.Tools` 接缝执行（生产适配器 = `tools.Invoker`），
+  轮数受 `max_iters` 与硬上限约束，停止原因为 `done` / `tool_failed` /
+  `max_iterations` / `canceled` / `no_plan`。工具失败即停，`iterations` 是
+  真实执行轮数；没有模型调用时用量为零。
+
 ## 状态与持久化
 
 **记录（Record）**

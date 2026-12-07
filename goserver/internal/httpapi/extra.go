@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"linksec/goserver/internal/ai"
 	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/scanner"
 )
@@ -114,23 +115,25 @@ func (s *Server) handleChainAIAnalyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	steps, _ := json.Marshal(chain["steps"])
-	result, err := s.analyzePrompt("分析以下攻击链步骤，评估风险并给出改进建议：\n" + string(steps))
+	res, err := s.aiAnalyzer().Analyze(r.Context(), ai.Task{
+		Scope: "task", ScopeID: cid, Title: "攻击链分析 " + orStr(chain["name"], ""),
+		Note: "攻击链 AI 分析", Prompt: "分析以下攻击链步骤，评估风险并给出改进建议：\n" + string(steps),
+	})
 	if err != nil {
-		writeJSON(w, 502, map[string]any{"error": err.Error()})
+		writeAIError(w, err)
 		return
 	}
 	if _, err := s.cols.chains.Mutate(cid, func(rec records.Record) error {
-		rec["ai_analysis"] = result["analysis"]
+		rec["ai_analysis"] = res.Analysis
 		return nil
 	}); err != nil {
 		writeRecordError(w, err)
 		return
 	}
-	usage := result["usage"].(map[string]any)
-	s.recordToken("task", cid, "攻击链分析 "+orStr(chain["name"], ""), fmt.Sprint(result["model"]),
-		intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "攻击链 AI 分析")
 	s.Audit("chain_ai_analyze", "攻击链 "+cid+" AI 分析")
-	writeJSON(w, 200, result)
+	writeJSON(w, 200, map[string]any{
+		"success": true, "analysis": res.Analysis, "model": res.Model, "usage": usageJSON(res.Usage),
+	})
 }
 
 // handleChainGraph 攻击链图谱（nodes/edges 由 steps 派生）。

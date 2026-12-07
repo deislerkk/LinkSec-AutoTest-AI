@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"linksec/goserver/internal/ai"
 	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/scanner"
@@ -125,9 +126,9 @@ func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
-// runAgentWithWhitelist 是确定性工具循环（mock 编排 + 真实工具调用）。
-// 与 HTTP /api/tools/call 共用同一个 tools.Invoker：白名单、预算、超时、
-// 截断与证据只有一份实现，智能体不再绕过目录直接启动扫描引擎。
+// runAgentWithWhitelist 是确定性工具循环（真实工具调用，失败即停）。
+// 循环、轮数上限与停止条件由 internal/ai 拥有；工具调用经同一个
+// tools.Invoker，白名单/预算/超时/截断/证据只有一份实现。
 func (s *Server) runAgentWithWhitelist(ctx context.Context, aid string, a map[string]any, goal string) map[string]any {
 	whitelist := []string{}
 	for _, t := range anySlice(a["tools"]) {
@@ -135,38 +136,21 @@ func (s *Server) runAgentWithWhitelist(ctx context.Context, aid string, a map[st
 	}
 	allowed := s.toolCatalog.Allowed(whitelist)
 	conv := "agent:" + aid + ":" + genID()
-	calls := []map[string]any{}
-	ok := true
-
-	target := extractTarget(goal)
-	profile := "full_pentest"
-	if strings.Contains(strings.ToLower(goal), "web") || strings.Contains(strings.ToLower(goal), "http") {
-		profile = "web_app_audit"
+	// 是否加入报告步骤由智能体职责决定：reporter 只写报告，侦察只扫描；
+	// 空白名单（直接调用 /api/ai/agent）走扫描 + 报告。
+	report := (aid == "reporter" || len(whitelist) == 0) && contains(allowed, "create_report")
+	run, err := s.agentFor(aid, conv, allowed).Run(ctx, ai.Goal{
+		Text: goal, Target: extractTarget(goal), Profile: profileForGoal(goal),
+		Allowed: allowed, Report: report,
+	})
+	out := agentResultJSON(run)
+	if err != nil {
+		out["success"] = false
+		out["error"] = err.Error()
 	}
-	if contains(allowed, "nmap_scan") {
-		res, call := s.invokeTool(ctx, aid, conv, allowed, "nmap_scan",
-			map[string]any{"target": target, "profile": profile})
-		calls = append(calls, call)
-		ok = ok && !res.Meta.Gated && !res.IsError
-	}
-	// 报告智能体（或没有扫描能力的智能体）对最近一次扫描生成报告；
-	// 没有扫描时工具返回错误，结果如实记录，不再编造五段式文本。
-	if (aid == "reporter" || len(whitelist) == 0) && contains(allowed, "create_report") {
-		res, call := s.invokeTool(ctx, aid, conv, allowed, "create_report",
-			map[string]any{"scan_id": "latest"})
-		calls = append(calls, call)
-		ok = ok && !res.Meta.Gated && !res.IsError
-	}
-
-	summary := fmt.Sprintf("已按「%v」职责完成 %s 分析（%d 次工具调用）。", a["role"], truncStr(goal, 40), len(calls))
-	if !ok {
-		summary = fmt.Sprintf("已按「%v」职责执行 %s（%d 次工具调用，含失败或被门控的调用）。", a["role"], truncStr(goal, 40), len(calls))
-	}
-	return map[string]any{
-		"success": ok, "iterations": len(calls), "tool_calls": calls,
-		"analysis": summary, "agent": a["name"], "tools_whitelist": a["tools"],
-		"usage": map[string]any{"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "estimated": true},
-	}
+	out["agent"] = a["name"]
+	out["tools_whitelist"] = a["tools"]
+	return out
 }
 
 func (s *Server) recordAgentRun(kind, agentID, agentName, goal string, result map[string]any) {

@@ -1,147 +1,13 @@
 package httpapi
 
-// v4.2.0：真实 LLM 接入（openai_compatible 协议）+ 攻击链自动构建 + agent 边渗透边记录工具。
+// 攻击链自动构建与目标完整性校验。模型调用已迁移到 internal/ai：
+// 这里不再有第二个 LLM 客户端，也不吞掉供应商错误。
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
-	"os"
 	"regexp"
 	"strings"
-	"time"
 )
-
-// ── LLM 客户端（openai_compatible；与 Python llm_providers 配置优先级一致）───
-type llmConfig struct {
-	BaseURL  string
-	APIKey   string
-	Model    string
-	Thinking string
-}
-
-func llmConfigFromEnv(cfg *llmConfig) *llmConfig {
-	provider := os.Getenv("LLM_PROVIDER")
-	presets := map[string]string{
-		"glm": "https://open.bigmodel.cn/api/paas/v4", "zai": "https://api.z.ai/api/paas/v4",
-		"deepseek": "https://api.deepseek.com/v1", "kimi": "https://api.moonshot.cn/v1",
-		"moonshot": "https://api.moonshot.cn/v1", "openai": "https://api.openai.com/v1",
-		"qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-	}
-	out := &llmConfig{}
-	if cfg != nil {
-		*out = *cfg
-	}
-	if out.BaseURL == "" {
-		out.BaseURL = os.Getenv("LLM_BASE_URL")
-	}
-	if out.BaseURL == "" {
-		out.BaseURL = presets[provider]
-	}
-	if out.Model == "" {
-		out.Model = os.Getenv("LLM_MODEL")
-	}
-	if out.APIKey == "" {
-		out.APIKey = os.Getenv("LLM_API_KEY")
-	}
-	if out.Thinking == "" {
-		out.Thinking = os.Getenv("LLM_THINKING")
-		if out.Thinking == "" {
-			out.Thinking = "disabled"
-		}
-	}
-	return out
-}
-
-type llmTool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"parameters"`
-}
-
-type llmMsg struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
-}
-
-type llmChatResp struct {
-	Choices []struct {
-		Message struct {
-			Content   string `json:"content"`
-			Reasoning string `json:"reasoning_content"`
-			ToolCalls []struct {
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-		} `json:"message"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage"`
-}
-
-// chat 单轮对话；返回 (文本, usage)。不可用返回 ("", nil)。
-func llmChat(cfg *llmConfig, system, prompt string, maxTokens int) (string, map[string]any) {
-	if cfg == nil || cfg.APIKey == "" || cfg.BaseURL == "" {
-		return "", nil
-	}
-	if cfg.Thinking == "enabled" && maxTokens < 4096 {
-		maxTokens = 4096
-	}
-	payload := map[string]any{
-		"model": cfg.Model, "max_tokens": maxTokens, "stream": false,
-		"messages": []llmMsg{{Role: "system", Content: system}, {Role: "user", Content: prompt}},
-	}
-	if cfg.Thinking == "disabled" {
-		payload["thinking"] = map[string]any{"type": "disabled"}
-	}
-	var resp llmChatResp
-	if err := llmPostJSON(strings.TrimRight(cfg.BaseURL, "/")+"/chat/completions",
-		cfg.APIKey, payload, &resp); err != nil {
-		return "", nil
-	}
-	if len(resp.Choices) == 0 {
-		return "", nil
-	}
-	text := strings.TrimSpace(resp.Choices[0].Message.Content)
-	if text == "" && resp.Choices[0].Message.Reasoning != "" {
-		return "", map[string]any{"error": "正文为空：思考过程耗尽输出预算，请设置 LLM_THINKING=disabled"}
-	}
-	usage := map[string]any{
-		"prompt_tokens": resp.Usage.PromptTokens, "completion_tokens": resp.Usage.CompletionTokens,
-		"total_tokens": resp.Usage.TotalTokens, "estimated": false,
-	}
-	return text, usage
-}
-
-func llmPostJSON(u, apiKey string, payload any, out any) error {
-	body, _ := json.Marshal(payload)
-	req, err := http.NewRequest(http.MethodPost, u, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-	client := &http.Client{Timeout: 120 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("LLM HTTP %d: %s", resp.StatusCode, truncStr(string(data), 200))
-	}
-	return json.Unmarshal(data, out)
-}
 
 // ── 攻击链自动构建（确定性 DAG，防幻觉门控）─────────────────────────────
 func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
@@ -264,21 +130,7 @@ func (s *Server) handleChainAutoBuild(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 201, chain)
 }
 
-// ── 真实 LLM 分析接入（analyze / report 文本）─────────────────────────
-var urlRe = regexp.MustCompile(`https?://\S+`)
-
-func (s *Server) llm() *llmConfig {
-	st := s.settingsSnapshot()
-	cfg := &llmConfig{
-		BaseURL: orStr(st["llm_base_url"], ""), APIKey: orStr(st["llm_api_key"], ""),
-		Model: orStr(st["llm_model"], ""), Thinking: orStr(st["llm_thinking"], ""),
-	}
-	return llmConfigFromEnv(cfg)
-}
-
 // agentGoalValid 目标完整性校验（IP/CIDR/域名/URL）。
 var targetRe = regexp.MustCompile(`(\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?|[a-zA-Z0-9.-]+\.(?:com|cn|net|org|local|lan|example|io|dev)|https?://\S+)`)
 
 func agentGoalValid(goal string) bool { return targetRe.MatchString(goal) }
-
-var _ = url.Parse

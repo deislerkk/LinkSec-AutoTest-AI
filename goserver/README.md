@@ -38,6 +38,7 @@ goserver/
     ├── rbac/             无状态签名 token / scrypt / 权限目录 / 角色 CRUD / gate 中间件
     ├── scanner/          扫描引擎（5 配置 8 阶段，v3.12 语义：tools_used/skipped/warnings/failed）
     ├── tools/            工具目录 + 调用器：schema 唯一来源、统一门控/预算/超时/截断/证据
+    ├── ai/               模型分析模块：Provider 接缝（OpenAI 兼容 / Mock）、Ledger 用量记账、有界智能体循环
     ├── mcpclient/        外部 MCP 传输适配器（实现 tools.Provider，不持有工具策略）
     ├── report/           报告导出（md/html/docx(最小 OOXML)/pdf(图片式+系统 CJK 字体)）
     ├── contract/         契约夹具加载/比对（路由 + 样例响应）
@@ -85,6 +86,23 @@ col.List()
 `GET /api/tools` 列目录，`POST /api/tools/call` 调工具，`GET /api/tools/evidence`
 查证据；证据是独立的 `tool_evidence` 记录，不再写入攻击链。
 
+## AI 分析与 Token 台账
+
+`internal/ai` 是 AI 路径的深模块：`Provider` 是模型供应商接缝（OpenAI 兼容
+HTTP 与显式 Mock 两个适配器），`Analyzer` 拥有提示词边界、错误分类与用量
+记账，`Agent` 是确定性的有界工具循环（经 `Tools` 接缝调用 `tools.Invoker`）。
+
+- **失败可区分**：未配置 / 超时 / HTTP 状态 / 解析失败 / 空回复是不同类别，
+  HTTP 映射为 503 / 504 / 502 / 400，响应带 `error_kind`；不再有
+  `("", nil)` 式静默回退。
+- **用量诚实**：台账记录只由分析模块写入，`model`、三个 token 数、
+  `estimated` 与 `calls` 都来自供应商响应；无 Key 时 mock 适配器按字符数估算
+  并标记 `estimated=true`。报告生成本地渲染（`model="local"`），不写台账。
+- **循环有界**：`iterations` 是真实执行轮数，`max_iters` 默认 4、硬上限 8；
+  工具失败或被门控即停，白名单是计划边界。
+
+测试注入假 Provider / 假 Doer / 假工具，不联网、不 sleep、不启动真实扫描。
+
 ## API 契约与测试
 
 `contract/` 保存两份数据：`legacy-python-routes.json`（删除前基线）与
@@ -104,4 +122,4 @@ make contract   # 重新生成 api-contract.json
 
 1. **收敛守卫顺序**：终端/C2/WebShell 关闭时直接 403，不生成审批单。
 2. **PDF 中文渲染**：图片式 PDF，运行时发现系统 CJK 字体（Noto Sans CJK / 文泉驿等，含 TTC 首字体提取）；无字体时以 ASCII 占位渲染（仍为有效 PDF）。安装 fonts-noto-cjk 即获完整中文。
-3. **mock AI**：关键词式模板；配置 LLM_API_KEY 后走真实 openai_compatible / anthropic 供应商，失败返回 502 而不是静默回退。
+3. **AI 分析**：无 Key 时使用显式 mock 适配器（关键词模板，用量标记估算）；配置 `LLM_API_KEY` 后走 OpenAI 兼容接口，失败按类别映射 503/504/502，不再静默回退。报告是本地模板渲染，不产生模型用量。

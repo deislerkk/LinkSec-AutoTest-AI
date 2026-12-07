@@ -1,11 +1,20 @@
 package httpapi
 
+// AI 分析与 Token 台账的 HTTP 适配层。
+//
+// 领域政策在 internal/ai：供应商接缝（真实 / mock）、错误分类、用量记账
+// 与智能体循环都在那个模块里。handler 只做三件事：解析请求、调用模块、
+// 映射状态码；它不再自己判断「有没有 Key」「失败要不要回退」「token 填多少」。
+
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 
+	"linksec/goserver/internal/ai"
 	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/report"
@@ -24,41 +33,72 @@ func (s *Server) registerAI(r *gov.Router) {
 	r.HandleFunc("GET /api/ai/tokens/{scope_id}", s.handleAITokenDetail)
 }
 
-// mockAnalyze 关键词分析（对齐 Python _mock_analyze 风格）。
-func mockAnalyze(prompt string) string {
-	var b strings.Builder
-	low := strings.ToLower(prompt)
-	b.WriteString("**AI 分析结论（模拟模式）**\n\n")
-	if strings.Contains(low, "注入") || strings.Contains(low, "sql") {
-		b.WriteString("- 检测到注入类风险特征：建议对全部外部输入做参数化与白名单校验。\n")
-	}
-	if strings.Contains(low, "越权") || strings.Contains(low, "idor") {
-		b.WriteString("- 检测到越权访问风险：建议在服务端校验资源属主并引入授权中间件。\n")
-	}
-	if strings.Contains(low, "xss") || strings.Contains(low, "跨站") {
-		b.WriteString("- 检测到 XSS 风险：统一转义输出并使用安全的渲染方式。\n")
-	}
-	if strings.Contains(low, "密钥") || strings.Contains(low, "secret") {
-		b.WriteString("- 检测到硬编码凭据风险：迁移至密钥托管并轮换历史提交。\n")
-	}
-	b.WriteString("\n建议按 CVSS 与业务影响排序修复：P0 立即处置，P1 一周内，P2 纳入维护窗口。")
-	return b.String()
+// aiConfig 把当前设置与环境变量合成供应商配置。设置可热更新，
+// 因此每次分析都按当前配置选择适配器（无 Key → 显式 Mock）。
+func (s *Server) aiConfig() ai.Config {
+	st := s.settingsSnapshot()
+	return ai.ConfigFromEnv(ai.Config{
+		BaseURL:  orStr(st["llm_base_url"], ""),
+		APIKey:   orStr(st["llm_api_key"], ""),
+		Model:    orStr(st["llm_model"], ""),
+		Thinking: orStr(st["llm_thinking"], ""),
+	})
 }
 
-// analyzePrompt 是 AI 分析的唯一入口：无 LLM Key 时返回显式 mock，
-// 有 Key 时调用真实供应商；失败返回 error，不把空字符串当成功。
-func (s *Server) analyzePrompt(prompt string) (map[string]any, error) {
-	analysis := mockAnalyze(prompt)
-	usage := map[string]any{"prompt_tokens": 170, "completion_tokens": 199, "total_tokens": 369, "estimated": true}
-	model := "mock (配置 LLM_API_KEY 启用真实 AI)"
-	if cfg := s.llm(); cfg != nil && cfg.APIKey != "" {
-		if text, u := llmChat(cfg, aiSystemPrompt(), prompt, 1024); text != "" {
-			analysis, usage, model = text, u, cfg.Model
-		} else if u != nil && u["error"] != nil {
-			return nil, fmt.Errorf("%v", u["error"])
-		}
+// aiAnalyzer 装配分析模块：供应商（或测试注入的假供应商）是唯一模型入口，
+// 台账是唯一用量出口。
+func (s *Server) aiAnalyzer() *ai.Analyzer {
+	provider := s.aiProvider
+	if provider == nil {
+		provider = ai.New(s.aiConfig())
 	}
-	return map[string]any{"success": true, "analysis": analysis, "model": model, "usage": usage}, nil
+	return ai.NewAnalyzer(provider, aiLedger{s: s})
+}
+
+// aiLedger 把分析模块给出的用量原样写进 Token 台账。
+// 它不计算 token，也不猜模型名：Entry 里的 Usage/Model 来自供应商响应。
+type aiLedger struct{ s *Server }
+
+func (l aiLedger) Record(e ai.Entry) {
+	_, _ = l.s.cols.ledger.Create(records.Record{
+		"scope": e.Scope, "scope_id": e.ScopeID, "title": e.Title,
+		"model":             e.Model,
+		"prompt_tokens":     e.Usage.PromptTokens,
+		"completion_tokens": e.Usage.CompletionTokens,
+		"total_tokens":      e.Usage.TotalTokens,
+		"estimated":         e.Usage.Estimated,
+		"calls":             e.Usage.Calls,
+		"note":              e.Note,
+	})
+}
+
+// usageJSON 是用量对外的唯一序列化：估算标记与调用次数一起输出，
+// 前端因此能区分「实测」与「估算」。
+func usageJSON(u ai.Usage) map[string]any {
+	return map[string]any{
+		"prompt_tokens": u.PromptTokens, "completion_tokens": u.CompletionTokens,
+		"total_tokens": u.TotalTokens, "estimated": u.Estimated, "calls": u.Calls,
+	}
+}
+
+// writeAIError 把分析模块的错误类别映射成 HTTP 语义：
+// 未配置 → 503，超时 → 504，调用方错误 → 400，其余供应商失败 → 502。
+// error_kind 让前端与运维不必解析中文错误文案。
+func writeAIError(w http.ResponseWriter, err error) {
+	status := http.StatusBadGateway
+	switch {
+	case errors.Is(err, ai.ErrNotConfigured):
+		status = http.StatusServiceUnavailable
+	case errors.Is(err, ai.ErrTimeout):
+		status = http.StatusGatewayTimeout
+	case errors.Is(err, ai.ErrEmptyPrompt), errors.Is(err, ai.ErrPromptTooLarge):
+		status = http.StatusBadRequest
+	}
+	out := map[string]any{"error": err.Error()}
+	if kind := ai.Kind(err); kind != "" {
+		out["error_kind"] = kind
+	}
+	writeJSON(w, status, out)
 }
 
 func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
@@ -67,21 +107,24 @@ func (s *Server) handleAIAnalyze(w http.ResponseWriter, r *http.Request) {
 		Context map[string]any `json:"context"`
 	}
 	_ = readJSON(r, &d)
-	if d.Prompt == "" {
+	if strings.TrimSpace(d.Prompt) == "" {
 		writeJSON(w, 400, map[string]any{"error": "分析请求不能为空"})
 		return
 	}
-	result, err := s.analyzePrompt(d.Prompt)
+	res, err := s.aiAnalyzer().Analyze(r.Context(), ai.Task{
+		Scope: "task", ScopeID: genID(), Title: "AI 对话分析", Note: "AI 分析", Prompt: d.Prompt,
+	})
 	if err != nil {
-		writeJSON(w, 502, map[string]any{"error": err.Error()})
+		writeAIError(w, err)
 		return
 	}
-	usage := result["usage"].(map[string]any)
-	s.recordToken("task", genID(), "AI 对话分析", fmt.Sprint(result["model"]), intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "AI 分析")
-	writeJSON(w, 200, result)
+	writeJSON(w, 200, map[string]any{
+		"success": true, "analysis": res.Analysis, "model": res.Model, "usage": usageJSON(res.Usage),
+	})
 }
 
-// genReport 生成扫描报告文本。
+// genReport 生成扫描报告文本。报告是本地确定性渲染，不调用模型，
+// 因此不产生 Token 用量，也不写台账。
 func (s *Server) genReport(scanID string) (string, bool) {
 	sc, ok := s.engine.Snapshot(scanID)
 	if !ok {
@@ -109,8 +152,11 @@ func (s *Server) handleAIGenerateReport(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 404, map[string]any{"error": "扫描不存在"})
 		return
 	}
-	s.recordToken("task", pathValue(r, "scan_id"), "渗透报告生成", "mock", 234, 1993, "AI 报告生成")
-	writeJSON(w, 200, map[string]any{"success": true, "report": md, "model": "mock", "usage": map[string]any{"prompt_tokens": 234, "completion_tokens": 1993, "total_tokens": 2227, "estimated": true}})
+	// 本地模板渲染：模型是 "local"，用量是零且为实测（没有发生模型调用）。
+	// 旧实现写死 234/1993 并标记 estimated，把模板渲染伪装成模型计量。
+	writeJSON(w, 200, map[string]any{
+		"success": true, "report": md, "model": "local", "usage": usageJSON(ai.Usage{}),
+	})
 }
 
 func (s *Server) handleAIReportPreview(w http.ResponseWriter, r *http.Request) {
@@ -166,104 +212,182 @@ func writeDownload(w http.ResponseWriter, name, contentType string, data []byte)
 	w.Write(data)
 }
 
+// orchestrateStages 是「计划-执行」模式的确定性阶段表；每个阶段的分析
+// 由模型给出，阶段划分本身不是模型输出。
+var orchestrateStages = []string{
+	"信息收集与资产测绘", "端口与服务扫描", "Web 应用审计", "漏洞验证与利用", "报告与修复建议",
+}
+
+// orchestrateExperts 是「监督模式」的确定性分工表；专家结论由模型逐个给出。
+var orchestrateExperts = []string{"外网攻击面分析", "Web 应用安全", "内网横向移动"}
+
 func (s *Server) handleAIOrchestrate(w http.ResponseWriter, r *http.Request) {
 	var d struct {
 		Goal string `json:"goal"`
 		Mode string `json:"mode"`
 	}
 	_ = readJSON(r, &d)
-	if d.Goal == "" {
+	if strings.TrimSpace(d.Goal) == "" {
 		writeJSON(w, 400, map[string]any{"error": "目标（goal）不能为空"})
 		return
 	}
 	if d.Mode == "" {
 		d.Mode = "single"
 	}
-	result := map[string]any{
-		"success": true, "mode": d.Mode, "goal": d.Goal,
-		"agents": []string{},
-		"model":  "mock (配置 LLM_API_KEY 启用真实 AI)",
-		"usage":  map[string]any{"estimated": true},
+	analyzer := s.aiAnalyzer()
+	scopeID := genID()
+	task := func(title, prompt string) ai.Task {
+		return ai.Task{Scope: "task", ScopeID: scopeID, Title: title, Note: "AI 编排", Prompt: prompt}
 	}
+	out := map[string]any{"success": true, "mode": d.Mode, "goal": d.Goal, "agents": []string{}}
+
 	switch d.Mode {
 	case "deep":
-		result["analysis"] = mockAnalyze(d.Goal)
-		result["review"] = "**深度复核**\n\n建议补充供应链风险、资产台账核对与渗透前后对比指标。"
+		res, err := analyzer.AnalyzeDeep(r.Context(), task("AI 编排（深度）", d.Goal))
+		if err != nil {
+			writeAIError(w, err)
+			return
+		}
+		out["analysis"], out["review"] = res.Analysis, res.Review
+		out["model"], out["usage"] = res.Model, usageJSON(res.Usage)
+
 	case "plan-execute":
-		result["plan"] = []string{"信息收集与资产测绘", "端口与服务扫描", "Web 应用审计", "漏洞验证与利用", "报告与修复建议"}
-		result["steps"] = []map[string]any{}
-		for _, st := range result["plan"].([]string) {
-			result["steps"] = append(result["steps"].([]map[string]any), map[string]any{"stage": st, "result": mockAnalyze(st + "：" + d.Goal)})
+		steps := make([]map[string]any, 0, len(orchestrateStages))
+		usage := ai.Usage{}
+		model := analyzer.Model()
+		for _, stage := range orchestrateStages {
+			res, err := analyzer.Analyze(r.Context(), ai.Task{
+				Scope: "task", ScopeID: scopeID, Title: "AI 编排（计划执行）：" + stage,
+				Note: "AI 编排", Prompt: "阶段「" + stage + "」：" + d.Goal,
+			})
+			if err != nil {
+				writeAIError(w, err)
+				return
+			}
+			steps = append(steps, map[string]any{"stage": stage, "result": res.Analysis})
+			usage = usage.Add(res.Usage)
+			model = res.Model
 		}
+		out["plan"], out["steps"] = orchestrateStages, steps
+		out["model"], out["usage"] = model, usageJSON(usage)
+
 	case "supervisor":
-		result["parts"] = []map[string]any{
-			{"expert": "外网攻击面分析", "output": mockAnalyze("外网攻击面：" + d.Goal)},
-			{"expert": "Web 应用安全", "output": mockAnalyze("Web 安全：" + d.Goal)},
-			{"expert": "内网横向移动", "output": mockAnalyze("内网横向：" + d.Goal)},
-			{"expert": "修复与加固", "output": "按 CVSS 与业务影响排序修复：P0 立即打补丁/下线，P1 一周内修复，P2 纳入下月维护窗口。"},
+		parts := make([]map[string]any, 0, len(orchestrateExperts))
+		usage := ai.Usage{}
+		model := analyzer.Model()
+		for _, expert := range orchestrateExperts {
+			res, err := analyzer.Analyze(r.Context(), ai.Task{
+				Scope: "task", ScopeID: scopeID, Title: "AI 编排（监督）：" + expert,
+				Note: "AI 编排", Prompt: expert + "：" + d.Goal,
+			})
+			if err != nil {
+				writeAIError(w, err)
+				return
+			}
+			parts = append(parts, map[string]any{"expert": expert, "output": res.Analysis})
+			usage = usage.Add(res.Usage)
+			model = res.Model
 		}
-		result["summary"] = "**监督汇总**\n\n综合专家意见：目标存在边界与内网双重风险面，建议优先处置边界 CVE 与 SMB 类漏洞，按 P0/P1/P2 分级推进修复。"
+		out["parts"] = parts
+		// 汇总是确定性模板（不是模型输出），因此不计入用量。
+		out["summary"] = fmt.Sprintf("综合 %d 位专家结论：目标暴露面与风险项已按 P0/P1/P2 分级，修复路线图随报告交付。", len(parts))
+		out["model"], out["usage"] = model, usageJSON(usage)
+
 	default:
-		result["analysis"] = mockAnalyze(d.Goal)
-	}
-	// v4.2.0：真实 LLM 优先（single/deep/plan-execute 规划步走真实调用，失败回退模板）
-	if cfg := s.llm(); cfg != nil && cfg.APIKey != "" {
-		if d.Mode == "single" || d.Mode == "" {
-			if text, u := llmChat(cfg, aiSystemPrompt(), d.Goal, 1024); text != "" {
-				result["analysis"], result["model"], result["usage"] = text, cfg.Model, u
-			}
-		} else if d.Mode == "deep" {
-			if first, u1 := llmChat(cfg, aiSystemPrompt(), d.Goal, 1024); first != "" {
-				if second, u2 := llmChat(cfg, aiSystemPrompt(), "请审阅以下初步分析，指出遗漏的风险点并给出补充：\n\n"+first, 1024); second != "" {
-					result["analysis"], result["review"], result["model"] = first, second, cfg.Model
-					result["usage"] = map[string]any{"estimated": false, "prompt_tokens": intNum(u1["prompt_tokens"]) + intNum(u2["prompt_tokens"]), "completion_tokens": intNum(u1["completion_tokens"]) + intNum(u2["completion_tokens"])}
-				}
-			}
+		res, err := analyzer.Analyze(r.Context(), task("AI 编排（单智能体）", d.Goal))
+		if err != nil {
+			writeAIError(w, err)
+			return
 		}
+		out["analysis"] = res.Analysis
+		out["model"], out["usage"] = res.Model, usageJSON(res.Usage)
 	}
-	writeJSON(w, 200, result)
+	writeJSON(w, 200, out)
 }
 
-// handleAIAgent 自主智能体循环（mock 编排：工具调用走统一目录与调用器）。
+// ── 智能体循环 ─────────────────────────────────────────────────────
+
+// agentTools 把 tools.Invoker 适配成循环的 Tools 接缝：
+// 门控、预算、超时、截断与证据仍由调用器施加。
+type agentTools struct {
+	s       *Server
+	actor   string
+	conv    string
+	allowed []string
+}
+
+func (t agentTools) Call(ctx context.Context, name string, args map[string]any) (ai.ToolOutcome, error) {
+	res, record := t.s.invokeTool(ctx, t.actor, t.conv, t.allowed, name, args)
+	return ai.ToolOutcome{
+		Summary: res.Meta.ResultSummary,
+		Gated:   res.Meta.Gated,
+		IsError: res.IsError,
+		Details: record,
+	}, nil
+}
+
+// agentFor 装配一次智能体运行。Actor/ConversationID 决定工具证据的归属。
+func (s *Server) agentFor(actor, conv string, allowed []string) *ai.Agent {
+	return ai.NewAgent(agentTools{s: s, actor: actor, conv: conv, allowed: allowed})
+}
+
+// agentResultJSON 把循环结果映射成 API 响应；轮数与停止原因来自模块，
+// 不再用常量 1 表示「循环」。
+func agentResultJSON(run ai.AgentRun) map[string]any {
+	calls := make([]map[string]any, 0, len(run.Calls))
+	for _, c := range run.Calls {
+		if c.Outcome.Details != nil {
+			calls = append(calls, c.Outcome.Details)
+			continue
+		}
+		calls = append(calls, map[string]any{
+			"tool": c.Tool, "params": c.Args, "result": c.Outcome.Summary,
+			"gated": c.Outcome.Gated,
+		})
+	}
+	return map[string]any{
+		"success": run.Success, "iterations": run.Iterations, "tool_calls": calls,
+		"analysis": run.Analysis, "stopped": run.Stopped, "planner": "deterministic",
+		"usage": usageJSON(run.Usage),
+	}
+}
+
+// handleAIAgent 自主工具循环：扫描 →（未失败时）报告。轮数受 max_iters
+// 与模块上限约束；工具失败即停，结论由真实调用结果生成。
 func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
 	var d struct {
 		Goal     string `json:"goal"`
 		MaxIters int    `json:"max_iters"`
 	}
 	_ = readJSON(r, &d)
-	if d.Goal == "" {
+	if strings.TrimSpace(d.Goal) == "" {
 		writeJSON(w, 400, map[string]any{"error": "目标不能为空"})
 		return
 	}
-	target := extractTarget(d.Goal)
-	profile := "full_pentest"
-	if strings.Contains(strings.ToLower(d.Goal), "web") || strings.Contains(strings.ToLower(d.Goal), "http") {
-		profile = "web_app_audit"
-	}
-	args := map[string]any{"target": target, "profile": profile}
-	res, call := s.invokeTool(r.Context(), userOr(currentUser(r)), "ai-agent:"+genID(), nil, "nmap_scan", args)
-	calls := []map[string]any{call}
-	success := !res.Meta.Gated && !res.IsError
-	analysis := fmt.Sprintf("已完成对 %s 的 %s 扫描（真实调用扫描引擎）。建议结合漏洞管理页清单按 P0→P1→P2 分级处置。", target, profile)
-	if !success {
-		analysis = "工具调用未完成：" + res.Meta.ResultSummary
+	actor := userOr(currentUser(r))
+	run, err := s.agentFor(actor, "ai-agent:"+genID(), nil).Run(r.Context(), ai.Goal{
+		Text: d.Goal, Target: extractTarget(d.Goal), Profile: profileForGoal(d.Goal),
+		Report: true, MaxIterations: d.MaxIters,
+	})
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
 	}
 	s.Audit("ai_agent", "Agent 工具循环："+truncStr(d.Goal, 60))
-	writeJSON(w, 200, map[string]any{
-		"success": success, "iterations": 1, "tool_calls": calls,
-		"analysis": analysis,
-		"usage":    map[string]any{"estimated": true},
-	})
+	writeJSON(w, 200, agentResultJSON(run))
 }
 
-// ── Token 台账（对齐 token_usage.LEDGER：按任务/对话维度）────────────
-func (s *Server) recordToken(scope, scopeID, title, model string, pt, ct int, note string) {
-	_, _ = s.cols.ledger.Create(records.Record{
-		"scope": scope, "scope_id": scopeID, "title": title,
-		"model": model, "prompt_tokens": pt, "completion_tokens": ct,
-		"total_tokens": pt + ct, "note": note,
-	})
+// profileForGoal 把目标文本映射成扫描配置（旧 ai.go / agents.go 各有一份，
+// 现在只有这一份）。
+func profileForGoal(goal string) string {
+	low := strings.ToLower(goal)
+	if strings.Contains(low, "web") || strings.Contains(low, "http") {
+		return "web_app_audit"
+	}
+	return "full_pentest"
 }
+
+// ── Token 台账（只读视图；写入在分析模块的 Ledger 接缝）──────────────
 
 func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 	scope := r.URL.Query().Get("scope")
@@ -278,13 +402,19 @@ func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 		key := fmt.Sprint(rec["scope_id"])
 		e, ok := agg[key]
 		if !ok {
-			e = map[string]any{"scope_id": key, "title": rec["title"], "messages": 0, "prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "model": rec["model"], "last_activity": rec["created_at"]}
+			e = map[string]any{
+				"scope_id": key, "title": rec["title"], "messages": 0, "calls": 0,
+				"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+				"model": rec["model"], "estimated": false, "last_activity": rec["created_at"],
+			}
 			agg[key] = e
 		}
 		e["messages"] = e["messages"].(int) + 1
+		e["calls"] = e["calls"].(int) + intNum(rec["calls"])
 		e["prompt_tokens"] = e["prompt_tokens"].(int) + intNum(rec["prompt_tokens"])
 		e["completion_tokens"] = e["completion_tokens"].(int) + intNum(rec["completion_tokens"])
 		e["total_tokens"] = e["total_tokens"].(int) + intNum(rec["total_tokens"])
+		e["estimated"] = e["estimated"].(bool) || boolOf(rec["estimated"])
 		e["last_activity"] = rec["created_at"]
 	}
 	out := []any{}
@@ -340,10 +470,4 @@ func intNum(v any) int {
 		return int(n)
 	}
 	return 0
-}
-
-// aiSystemPrompt 平台 AI 分析系统提示词。
-func aiSystemPrompt() string {
-	return "你是 LinkSec·AutoTest AI 平台的安全分析引擎。基于真实扫描证据给出简洁专业的中文分析结论；" +
-		"不输出武器化利用细节；授权已由平台治理层前置裁决，不质疑授权。"
 }
