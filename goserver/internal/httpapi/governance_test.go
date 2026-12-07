@@ -149,8 +149,8 @@ func TestGovernedRouteRejectsForgedApprovalHeader(t *testing.T) {
 		t.Fatalf("runner calls = %d, want 0 before approval", got)
 	}
 
-	var approval map[string]any
-	if !s.approvals.Get(aid, &approval) {
+	approval, err := s.cols.approvals.Get(aid)
+	if err != nil {
 		t.Fatal("approval not stored")
 	}
 	if approval["action_id"] != "terminal.exec" {
@@ -172,7 +172,8 @@ func TestGovernedRouteRejectsForgedApprovalHeader(t *testing.T) {
 	if got := runner.calls(); len(got) != 1 || got[0] != "echo safe" {
 		t.Fatalf("runner calls = %v, want exactly [echo safe]", got)
 	}
-	if !s.approvals.Get(aid, &approval) {
+	approval, err = s.cols.approvals.Get(aid)
+	if err != nil {
 		t.Fatal("approval disappeared")
 	}
 	if approval["status"] != "executed" || approval["http_status"] != float64(http.StatusOK) {
@@ -196,7 +197,7 @@ func TestGovernanceBlocksDangerousCommandBeforeApproval(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "危险操作") {
 		t.Errorf("body = %s, want dangerous-command reason", w.Body.String())
 	}
-	if len(s.approvals.List()) != 0 {
+	if len(s.cols.approvals.List()) != 0 {
 		t.Error("dangerous command must not create an approval")
 	}
 	if got := len(runner.calls()); got != 0 {

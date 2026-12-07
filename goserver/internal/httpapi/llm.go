@@ -234,8 +234,11 @@ func (s *Server) buildChainFromScan(scanID string) (map[string]any, error) {
 		"evidence":   map[string]any{"tools_used": sc.ToolsUsed, "hosts": len(sc.Hosts)},
 		"created_at": firstNonEmpty(sc.FinishedAt, sc.StartedAt),
 	}
-	s.chains.Put(fmt.Sprint(chain["id"]), chain)
-	return chain, nil
+	saved, err := s.cols.chains.Save(chain)
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 func firstNonEmpty(a, b string) string {

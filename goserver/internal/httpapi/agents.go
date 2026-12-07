@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/scanner"
 )
 
@@ -26,97 +28,78 @@ func (s *Server) registerAgents(r *gov.Router) {
 	r.HandleFunc("GET /api/agents/runs", s.handleListAgentRuns)
 }
 
-func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
-	items := []any{}
-	for _, raw := range s.agents.List() {
-		var a map[string]any
-		if jsonUnmarshal(raw, &a) == nil {
-			items = append(items, a)
-		}
+// writeAgentError 保留智能体 API 的历史语义：不存在与非法请求都是 400。
+func writeAgentError(w http.ResponseWriter, err error) {
+	if errors.Is(err, records.ErrNotFound) {
+		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
+		return
 	}
-	writeJSON(w, 200, items)
+	writeJSON(w, 400, map[string]any{"error": err.Error()})
+}
+
+func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.cols.agents.List())
 }
 
 func (s *Server) handleCreateAgent(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	aid := strings.ToLower(orStr(d["id"], ""))
-	if !idRe.MatchString(aid) {
-		writeJSON(w, 400, map[string]any{"error": "智能体 ID 需为 2-32 位小写字母/数字/下划线/连字符"})
+	rec, err := s.cols.agents.Create(d)
+	if err != nil {
+		writeAgentError(w, err)
 		return
 	}
-	var exists map[string]any
-	if s.agents.Get(aid, &exists) {
-		writeJSON(w, 400, map[string]any{"error": "智能体已存在"})
-		return
-	}
-	if orStr(d["name"], "") == "" {
-		writeJSON(w, 400, map[string]any{"error": "智能体名称不能为空"})
-		return
-	}
-	d["id"] = aid
-	d["builtin"] = false
-	d["enabled"] = true
-	d["created_at"] = nowISO()
-	s.agents.Put(aid, d)
-	s.Audit("agent_create", fmt.Sprintf("创建智能体 %s（%v）", aid, d["name"]))
-	writeJSON(w, 201, d)
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleUpdateAgent(w http.ResponseWriter, r *http.Request) {
-	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.agents.Get(aid, &a) {
-		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
-		return
-	}
 	var d map[string]any
 	_ = readJSON(r, &d)
-	for _, k := range []string{"name", "role", "model", "prompt", "tools"} {
-		if v, ok := d[k]; ok {
-			a[k] = v
-		}
+	rec, err := s.cols.agents.Update(pathValue(r, "aid"), d)
+	if err != nil {
+		writeAgentError(w, err)
+		return
 	}
-	a["updated_at"] = nowISO()
-	s.agents.Put(aid, a)
-	s.Audit("agent_update", "更新智能体 "+aid)
-	writeJSON(w, 200, a)
+	writeJSON(w, 200, rec)
 }
 
 func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.agents.Get(aid, &a) {
-		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
+	a, err := s.cols.agents.Get(aid)
+	if err != nil {
+		writeAgentError(w, err)
 		return
 	}
 	if boolOf(a["builtin"]) {
 		writeJSON(w, 400, map[string]any{"error": "内置智能体不可删除（可禁用）"})
 		return
 	}
-	s.agents.Delete(aid)
-	s.Audit("agent_delete", "删除智能体 "+aid)
+	if err := s.cols.agents.Delete(aid); err != nil {
+		writeAgentError(w, err)
+		return
+	}
 	writeJSON(w, 200, map[string]any{"deleted": aid})
 }
 
 func (s *Server) handleToggleAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.agents.Get(aid, &a) {
-		writeJSON(w, 400, map[string]any{"error": "智能体不存在"})
+	rec, err := s.cols.agents.Mutate(aid, func(a records.Record) error {
+		a["enabled"] = !boolOf(a["enabled"])
+		return nil
+	})
+	if err != nil {
+		writeAgentError(w, err)
 		return
 	}
-	a["enabled"] = !boolOf(a["enabled"])
-	s.agents.Put(aid, a)
-	s.Audit("agent_toggle", fmt.Sprintf("智能体 %s → %v", aid, a["enabled"]))
-	writeJSON(w, 200, a)
+	s.Audit("agent_toggle", fmt.Sprintf("智能体 %s → %v", aid, rec["enabled"]))
+	writeJSON(w, 200, rec)
 }
 
 // handleRunAgent 单智能体运行：按职责提示词与工具白名单执行（工具白名单映射真实扫描引擎）。
 func (s *Server) handleRunAgent(w http.ResponseWriter, r *http.Request) {
 	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.agents.Get(aid, &a) {
+	a, err := s.cols.agents.Get(aid)
+	if err != nil {
 		writeJSON(w, 404, map[string]any{"error": "智能体不存在"})
 		return
 	}
@@ -217,8 +200,7 @@ func (s *Server) handleOrchestrateAgents(w http.ResponseWriter, r *http.Request)
 	var selected []map[string]any
 	names := []string{}
 	for _, aid := range d.Agents {
-		var a map[string]any
-		if s.agents.Get(aid, &a) && boolOf(a["enabled"]) {
+		if a, err := s.cols.agents.Get(aid); err == nil && boolOf(a["enabled"]) {
 			selected = append(selected, a)
 			names = append(names, fmt.Sprint(a["name"]))
 		}

@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/records"
 )
 
 // ── 机器人 / 审批 ───────────────────────────────────────────────────
@@ -12,8 +14,9 @@ func (s *Server) registerBots(r *gov.Router) {
 	r.HandleFunc("GET /api/bots/types", s.handleBotsTypes)
 	r.HandleFunc("GET /api/bots/channels", s.handleListBots)
 	r.HandleFunc("POST /api/bots/channels", s.handleCreateBot)
-	r.HandleFunc("PUT /api/bots/channels/{cid}", s.handleBotOps)
-	r.HandleFunc("DELETE /api/bots/channels/{cid}", s.handleBotOps)
+	botOps := recordOps(s.cols.bots, "cid")
+	r.HandleFunc("PUT /api/bots/channels/{cid}", botOps)
+	r.HandleFunc("DELETE /api/bots/channels/{cid}", botOps)
 	r.HandleFunc("POST /api/bots/channels/{cid}/test", s.handleBotTest)
 	r.HandleFunc("POST /api/bots/send", s.handleBotSend)
 }
@@ -30,48 +33,25 @@ func (s *Server) handleBotsTypes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListBots(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.bots.List())
+	writeJSON(w, 200, s.cols.bots.List())
 }
 
 func (s *Server) handleCreateBot(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	cid := genID()
-	d["id"] = cid
-	d["enabled"] = true
-	d["created_at"] = nowISO()
-	s.bots.Put(cid, d)
-	s.Audit("bot_create", fmt.Sprintf("创建机器人通道 %v（%v）", d["name"], d["type"]))
-	writeJSON(w, 201, d)
-}
-
-func (s *Server) handleBotOps(w http.ResponseWriter, r *http.Request) {
-	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.bots.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	rec, err := s.cols.bots.Create(d)
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	switch r.Method {
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for k, v := range d {
-			c[k] = v
-		}
-		s.bots.Put(cid, c)
-		writeJSON(w, 200, c)
-	case http.MethodDelete:
-		s.bots.Delete(cid)
-		writeJSON(w, 200, map[string]any{"deleted": cid})
-	}
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleBotTest(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.bots.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	c, err := s.cols.bots.Get(cid)
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
 	hook := orStr(c["webhook"], "")
@@ -89,10 +69,14 @@ func (s *Server) handleBotSend(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
 	cid := orStr(d["channel_id"], "")
-	var c map[string]any
-	if cid != "" && !s.bots.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "通道不存在"})
-		return
+	var c records.Record
+	if cid != "" {
+		var err error
+		c, err = s.cols.bots.Get(cid)
+		if err != nil {
+			writeJSON(w, 404, map[string]any{"error": "通道不存在"})
+			return
+		}
 	}
 	hook := orStr(d["webhook"], "")
 	if hook == "" {
@@ -116,18 +100,23 @@ func (s *Server) registerApprovals(r *gov.Router) {
 	r.HandleFunc("POST /api/approvals/{aid}/deny", s.handleApprovalDeny)
 }
 
+// 审批状态机的领域错误：同一张单只能迁移一次。
+var (
+	errApprovalOwn     = errors.New("不能审批自己提交的申请（职责分离）")
+	errApprovalHandled = errors.New("审批单已处理")
+)
+
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.approvals.List())
+	writeJSON(w, 200, s.cols.approvals.List())
 }
 
 func (s *Server) handleGetApproval(w http.ResponseWriter, r *http.Request) {
-	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.approvals.Get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	rec, err := s.cols.approvals.Get(pathValue(r, "aid"))
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	writeJSON(w, 200, a)
+	writeJSON(w, 200, rec)
 }
 
 func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
@@ -143,48 +132,54 @@ func (s *Server) handleApprovalApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 在同一把锁内完成 pending → executing 的状态迁移，避免并发重复执行。
-	s.approvalMu.Lock()
-	var a map[string]any
-	if !s.approvals.Get(aid, &a) {
-		s.approvalMu.Unlock()
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	// pending → executing 的迁移在记录集合锁内完成：并发审批同一张单
+	// 只会有一次迁移成功，不会重复执行。
+	a, err := s.cols.approvals.Mutate(aid, func(rec records.Record) error {
+		if orStr(rec["requester"], "") == u.Username {
+			return errApprovalOwn
+		}
+		if rec["status"] != "pending" {
+			return errApprovalHandled
+		}
+		rec["status"] = "executing"
+		rec["decided_by"] = u.Username
+		rec["decided_at"] = nowISO()
+		return nil
+	})
+	switch {
+	case errors.Is(err, errApprovalOwn):
+		writeJSON(w, 403, map[string]any{"error": err.Error()})
+		return
+	case errors.Is(err, errApprovalHandled):
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	case err != nil:
+		writeRecordError(w, err)
 		return
 	}
-	if orStr(a["requester"], "") == u.Username {
-		s.approvalMu.Unlock()
-		writeJSON(w, 403, map[string]any{"error": "不能审批自己提交的申请（职责分离）"})
-		return
-	}
-	if a["status"] != "pending" {
-		s.approvalMu.Unlock()
-		writeJSON(w, 400, map[string]any{"error": "审批单已处理"})
-		return
-	}
-	a["status"] = "executing"
-	a["decided_by"] = u.Username
-	a["decided_at"] = nowISO()
-	s.approvals.Put(aid, a)
-	s.approvalMu.Unlock()
 
 	// 治理执行：直接调用领域执行器（不构造 HTTP 请求、不回环、不信任客户端头）。
 	// 执行前用同一个 Decide 复核权限 / 能力开关 / 危险命令。
 	code, label, result := s.executeApproved(r.Context(), a, u)
 
-	s.approvalMu.Lock()
-	a["http_status"] = code
-	if label == "executed" {
-		a["status"] = "executed"
-		a["result"] = "executed"
-		if result != nil {
-			a["exec_result"] = result
+	a, err = s.cols.approvals.Mutate(aid, func(rec records.Record) error {
+		rec["http_status"] = code
+		if label == "executed" {
+			rec["status"] = "executed"
+			rec["result"] = "executed"
+			if result != nil {
+				rec["exec_result"] = result
+			}
+			return nil
 		}
-	} else {
-		a["status"] = "failed"
-		a["result"] = label
+		rec["status"] = "failed"
+		rec["result"] = label
+		return nil
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	s.approvals.Put(aid, a)
-	s.approvalMu.Unlock()
 
 	s.Audit("approval_approve", "审批单 "+aid+" 已通过（执行："+fmt.Sprint(a["status"])+"）")
 	s.Audit("approval_exec", "审批单 "+aid+" 执行结果："+label)
@@ -203,22 +198,24 @@ func (s *Server) handleApprovalDeny(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 403, map[string]any{"error": "仅管理员可处理高危操作审批（角色门控）"})
 		return
 	}
-	s.approvalMu.Lock()
-	defer s.approvalMu.Unlock()
-	var a map[string]any
-	if !s.approvals.Get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	a, err := s.cols.approvals.Mutate(aid, func(rec records.Record) error {
+		if rec["status"] != "pending" {
+			return errApprovalHandled
+		}
+		rec["status"] = "denied"
+		rec["decided_by"] = u.Username
+		rec["result"] = "denied"
+		rec["decided_at"] = nowISO()
+		return nil
+	})
+	if errors.Is(err, errApprovalHandled) {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
 		return
 	}
-	if a["status"] != "pending" {
-		writeJSON(w, 400, map[string]any{"error": "审批单已处理"})
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	a["status"] = "denied"
-	a["decided_by"] = u.Username
-	a["result"] = "denied"
-	a["decided_at"] = nowISO()
-	s.approvals.Put(aid, a)
 	s.Audit("approval_deny", "审批单 "+aid+" 已驳回")
 	writeJSON(w, 200, a)
 }

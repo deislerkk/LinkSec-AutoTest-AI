@@ -225,13 +225,27 @@ func TestScanMetadataAndLogsAreSeparateRecords(t *testing.T) {
 	}
 
 	backend.resetWrites()
-	s.knowledge.Put("k1", map[string]any{"id": "k1"})
+	if _, err := s.cols.knowledge.Create(map[string]any{"title": "无关知识"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.state.Flush(); err != nil {
 		t.Fatal(err)
 	}
+	// 记录模块自动记审计：一次创建只写「知识 + 审计」两条，绝不触碰扫描记录。
 	writes = backend.writeList()
-	if len(writes) != 1 || writes[0] != "put knowledge/k1" {
-		t.Fatalf("unrelated write touched scan records: %v", writes)
+	var knowledge, audit int
+	for _, write := range writes {
+		switch {
+		case strings.HasPrefix(write, "put knowledge/"):
+			knowledge++
+		case strings.HasPrefix(write, "put audit/"):
+			audit++
+		default:
+			t.Fatalf("unrelated write touched scan records: %v", writes)
+		}
+	}
+	if knowledge != 1 || audit != 1 || len(writes) != 2 {
+		t.Fatalf("writes = %v, want one knowledge + one audit record", writes)
 	}
 }
 

@@ -33,6 +33,7 @@ goserver/
     ├── config/           环境配置
     ├── store/            记录写入接缝：SQLite / Postgres（pgx）两个适配器 + 旧快照导入/压缩
     ├── state/            状态模块：内存记录、脏集合、请求结束/定时器 flush
+    ├── records/          记录集合：CRUD / 字段策略 / 校验 / 审计 / 原子读改写
     ├── model/            核心数据结构（User/Role/Scan/Vuln…）
     ├── rbac/             无状态签名 token / scrypt / 权限目录 / 角色 CRUD / gate 中间件
     ├── scanner/          扫描引擎（5 配置 8 阶段，v3.12 语义：tools_used/skipped/warnings/failed）
@@ -45,14 +46,35 @@ goserver/
 
 ## 持久化语义（记录粒度写穿）
 
-运行时状态以 `(unit, key)` 记录为单位写入：handler 只改内存并通过 `state.Unit`
-标记脏记录，请求结束统一 `Flush`；扫描等后台路径由 `LINKSEC_FLUSH_MS` 定时器
+运行时状态以 `(unit, key)` 记录为单位写入：handler 通过记录集合改内存并标记
+脏记录，请求结束统一 `Flush`；扫描等后台路径由 `LINKSEC_FLUSH_MS` 定时器
 落盘。扫描元数据与扫描日志分属 `scans` / `scan_logs` 两个单元，日志按
 `scanID/序号` 逐条记录追加；改知识、用户或设置不会重写扫描日志。
 
 SQLite/Postgres 的 `store.Backend` 只暴露 `Units / All / Put / Delete / Close`。
 旧版 `kv` 单元快照在启动时导入 `records` 表，正常关闭时压缩回 `kv` 快照，因此
 旧库可以直接启动；旧读取方在 Go 进程干净退出后仍能读到最新快照。
+
+## 记录集合（records.Collection）
+
+15 类业务记录（项目、攻击链、知识、技能、任务、通知、审批、C2、WebShell、
+资产、组件、机器人、智能体、审计作业、Token 台账）共用 `internal/records`
+一个深模块：
+
+```go
+col.Create(in)          // 分配/校验键、默认值、审计
+col.Get(key)
+col.Update(key, patch)  // 字段白名单 + 保留字段 + 校验 + 审计
+col.Mutate(key, fn)     // 集合锁内的原子读改写（状态机、追加子记录、链接）
+col.Delete(key)
+col.Save(rec)           // 派生记录 upsert（扫描派生攻击链、内置模板）
+col.List()
+```
+
+领域差异只写在 `httpapi.collections` 的 `records.Spec` 里：键策略、可写字段、
+创建默认值、不变量、审计事件与文案。`recordOps` 是唯一的 GET/PUT/DELETE
+适配器；`writeRecordError` 把 `ErrNotFound` / `ErrConflict` / `ErrInvalid`
+映射为 404 / 400。`state.Unit` 不在任何 handler 里出现。
 
 ## 工具目录与调用器
 
@@ -74,6 +96,9 @@ SQLite/Postgres 的 `store.Backend` 只暴露 `Units / All / Put / Delete / Clos
 make test-go    # 只校验，资源受限（-p 2 -parallel 2 / GOMAXPROCS=2 / 768MiB / 120s）
 make contract   # 重新生成 api-contract.json
 ```
+
+测试一律走 `make test`：它限制包并行、测试并行、Go 线程数、堆上限与总时长；
+直接 `go test ./...` 会按机器全部核心与内存跑包，容易把开发机拖死。
 
 ## 其他说明
 

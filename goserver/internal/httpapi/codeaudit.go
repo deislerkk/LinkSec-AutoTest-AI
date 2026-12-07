@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/records"
 )
 
 // ── 自然语言源码审计（移植 ocr-agent 编排模式）──────────────────────
@@ -154,22 +155,28 @@ func (s *Server) handleCodeAuditCreate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "审计需求不能为空"})
 		return
 	}
-	jid := genID()
 	plan := d.Plan
 	if plan == nil {
 		plan = s.mockPlan(d.Requirement, d.RepoPath)
 	}
-	job := map[string]any{
-		"id": jid, "status": "running", "logs": []any{
-			"[audit] 意图解析中：自然语言需求 → 扫描计划…",
-			fmt.Sprintf("[audit] 计划生成：%d 个任务", len(anySlice(plan["tasks"]))),
-			"[audit] 执行引擎：内置演示引擎（ocr 未安装）",
-		},
+	logs := []any{
+		"[audit] 意图解析中：自然语言需求 → 扫描计划…",
+		fmt.Sprintf("[audit] 计划生成：%d 个任务", len(anySlice(plan["tasks"]))),
+		"[audit] 执行引擎：内置演示引擎（ocr 未安装）",
+	}
+	job, err := s.cols.codeAuditJobs.Create(records.Record{
+		"status": "running", "logs": logs,
 		"repo_path": d.RepoPath, "requirement": d.Requirement,
 		"plan": plan, "result": nil, "error": nil,
-		"created_at": nowISO(), "updated_at": nowISO(),
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	s.codeAuditJobs.Put(jid, job)
+	jid := fmt.Sprint(job["id"])
+
+	// 审计作业在后台推进：任务日志与结果通过记录集合的读改写在锁内写回，
+	// 与列表/详情读取不会竞争同一个 map。
 	go func() {
 		tasks := anySlice(plan["tasks"])
 		comments := []map[string]any{}
@@ -183,36 +190,36 @@ func (s *Server) handleCodeAuditCreate(w http.ResponseWriter, r *http.Request) {
 			}
 			comments = append(comments, findings...)
 			taskResults = append(taskResults, map[string]any{"task": tm, "comments": len(findings), "error": nil})
-			job["logs"] = append(anySlice(job["logs"]),
+			logs = append(logs,
 				fmt.Sprintf("[audit] [%d/%d] 审计 %v（%v）→ %d 条发现", i+1, len(tasks), tm["name"], orStr(tm["path"], "整仓"), len(findings)))
 		}
 		sevCount := map[string]int{}
 		for _, c := range comments {
 			sevCount[orStr(c["severity"], "low")]++
 		}
-		job["result"] = map[string]any{
-			"repo_path": d.RepoPath, "plan": plan, "tasks": taskResults,
-			"comments": comments, "severity_count": sevCount, "engine": "demo",
-		}
-		job["status"] = "done"
-		job["logs"] = append(anySlice(job["logs"]),
+		logs = append(logs,
 			fmt.Sprintf("[audit] ✅ 审计完成：共 %d 条发现（严重 %d / 高危 %d / 中危 %d / 低危 %d）",
 				len(comments), sevCount["critical"], sevCount["high"], sevCount["medium"], sevCount["low"]))
-		job["updated_at"] = nowISO()
-		s.codeAuditJobs.Put(jid, job)
+		_, _ = s.cols.codeAuditJobs.Mutate(jid, func(job records.Record) error {
+			job["result"] = map[string]any{
+				"repo_path": d.RepoPath, "plan": plan, "tasks": taskResults,
+				"comments": comments, "severity_count": sevCount, "engine": "demo",
+			}
+			job["status"] = "done"
+			job["logs"] = logs
+			return nil
+		})
 	}()
-	s.Audit("code_audit_job", fmt.Sprintf("源码审计作业 %s：%s", jid, truncStr(d.Requirement, 60)))
 	writeJSON(w, 201, map[string]any{"job_id": jid, "status": "running"})
 }
 
 func (s *Server) handleCodeAuditList(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.codeAuditJobs.List())
+	writeJSON(w, 200, s.cols.codeAuditJobs.List())
 }
 
 func (s *Server) handleCodeAuditGet(w http.ResponseWriter, r *http.Request) {
-	jid := pathValue(r, "jid")
-	var job map[string]any
-	if !s.codeAuditJobs.Get(jid, &job) {
+	job, err := s.cols.codeAuditJobs.Get(pathValue(r, "jid"))
+	if err != nil {
 		writeJSON(w, 404, map[string]any{"error": "作业不存在"})
 		return
 	}

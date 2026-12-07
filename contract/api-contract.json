@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-07T01:59:50-05:00",
+  "generated_at": "2026-12-07T02:11:53-05:00",
   "note": "Go 单一执行后端的 API 契约：路由表 + 空状态样例响应。由 make contract 生成。",
   "routes": [
     {
@@ -649,7 +649,8 @@
         }
       ],
       "ignore_keys": [
-        "created_at"
+        "created_at",
+        "updated_at"
       ]
     },
     {

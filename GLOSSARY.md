@@ -121,6 +121,17 @@
   Postgres 是同一接缝的两个适配器；旧版 `kv` 单元快照在打开时导入记录，
   正常关闭时压缩回去。
 
+**记录集合（Record Collection）**
+: `records.Collection`：一类记录的唯一入口，拥有 `Create` / `Get` / `Update` /
+  `Mutate` / `Delete` / `Save` / `List`。键策略、可写字段、保留字段、创建默认值、
+  不变量校验、审计与脏标记都在模块内施加；`state.Unit` 是它的存储细节，
+  handler 不再直接持有单元。`Mutate` 在集合锁内完成读改写，追加子记录与
+  状态迁移不会丢字段。领域规则集中在 `records.Spec`。
+
+**记录动作（Record Ops）**
+: `recordOps`：记录集合的标准 GET/PUT/DELETE HTTP 适配器。handler 只保留
+  方法分派与状态码映射，15 类记录共用这一份实现。
+
 ## 后端收敛与契约
 
 **后端收敛（Backend Convergence）**

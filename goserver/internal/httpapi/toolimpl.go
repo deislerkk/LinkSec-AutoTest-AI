@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"linksec/goserver/internal/model"
+	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/scanner"
 )
 
@@ -37,11 +38,7 @@ func (s *Server) toolNmapScan(ctx context.Context, args map[string]any) (string,
 
 func (s *Server) toolListAssets(context.Context, map[string]any) (string, error) {
 	out := []map[string]any{}
-	for _, raw := range s.assets.List() {
-		var a map[string]any
-		if jsonUnmarshal(raw, &a) != nil {
-			continue
-		}
+	for _, a := range s.cols.assets.List() {
 		out = append(out, a)
 		if len(out) >= 100 {
 			break
@@ -97,14 +94,12 @@ func (s *Server) toolCreateReport(_ context.Context, args map[string]any) (strin
 }
 
 // projectForFacts 绑定最近项目黑板（正式版按会话项目绑定）。
-func (s *Server) projectForFacts() (string, map[string]any) {
-	for _, raw := range s.projects.List() {
-		var p map[string]any
-		if jsonUnmarshal(raw, &p) == nil {
-			return fmt.Sprint(p["id"]), p
-		}
+func (s *Server) projectForFacts() string {
+	projects := s.cols.projects.List()
+	if len(projects) == 0 {
+		return ""
 	}
-	return "", nil
+	return fmt.Sprint(projects[0]["id"])
 }
 
 func (s *Server) toolUpsertProjectFact(_ context.Context, args map[string]any) (string, error) {
@@ -112,22 +107,25 @@ func (s *Server) toolUpsertProjectFact(_ context.Context, args map[string]any) (
 	if key == "" {
 		return "", errors.New("fact_key 不能为空")
 	}
-	projID, proj := s.projectForFacts()
+	projID := s.projectForFacts()
 	if projID == "" {
 		return "", errors.New("项目黑板不可用：暂无项目")
 	}
-	facts, _ := proj["facts"].(map[string]any)
-	if facts == nil {
-		facts = map[string]any{}
+	if _, err := s.cols.projects.Mutate(projID, func(proj records.Record) error {
+		facts, _ := proj["facts"].(map[string]any)
+		if facts == nil {
+			facts = map[string]any{}
+		}
+		facts[key] = map[string]any{
+			"category": orStr(args["category"], "note"),
+			"summary":  orStr(args["summary"], ""), "body": orStr(args["body"], ""),
+			"updated_at": nowISO(),
+		}
+		proj["facts"] = facts
+		return nil
+	}); err != nil {
+		return "", err
 	}
-	facts[key] = map[string]any{
-		"category": orStr(args["category"], "note"),
-		"summary":  orStr(args["summary"], ""), "body": orStr(args["body"], ""),
-		"updated_at": nowISO(),
-	}
-	proj["facts"] = facts
-	proj["updated_at"] = nowISO()
-	s.projects.Put(projID, proj)
 	s.Audit("project_fact", "事实落库："+key)
 	return "已写入事实 " + key + "（项目 " + projID + "）", nil
 }
@@ -158,11 +156,7 @@ func (s *Server) toolRecordVulnerability(_ context.Context, args map[string]any)
 func (s *Server) toolGetFacts(_ context.Context, args map[string]any) (string, error) {
 	category := orStr(args["category"], "")
 	var out []string
-	for _, raw := range s.projects.List() {
-		var pr map[string]any
-		if jsonUnmarshal(raw, &pr) != nil {
-			continue
-		}
+	for _, pr := range s.cols.projects.List() {
 		facts, _ := pr["facts"].(map[string]any)
 		for k, f := range facts {
 			fm, _ := f.(map[string]any)

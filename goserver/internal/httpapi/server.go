@@ -23,6 +23,7 @@ import (
 	"linksec/goserver/internal/mcpclient"
 	"linksec/goserver/internal/model"
 	"linksec/goserver/internal/rbac"
+	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/scanner"
 	"linksec/goserver/internal/state"
 	"linksec/goserver/internal/store"
@@ -41,26 +42,11 @@ type Server struct {
 	router   *gov.Router // Handler() 装配的路由表，供契约/审计枚举（Routes）
 	settings model.Settings
 	mu       sync.Mutex // 保护 settings 聚合（单个持久化记录）
-	// approvalMu 串行化审批状态迁移（pending → executing → executed/failed）。
-	approvalMu sync.Mutex
-	started    time.Time
+	started  time.Time
 
-	// 记录单元（unit → key → JSON）
-	projects      *state.Unit
-	chains        *state.Unit
-	knowledge     *state.Unit
-	skills        *state.Unit
-	tasks         *state.Unit
-	notifications *state.Unit
-	approvals     *state.Unit
-	c2            *state.Unit
-	webshells     *state.Unit
-	assets        *state.Unit
-	components    *state.Unit
-	bots          *state.Unit
-	agents        *state.Unit
-	codeAuditJobs *state.Unit
-	ledger        *state.Unit
+	// cols 是 15 类记录集合的唯一入口。键策略、字段白名单、校验、审计与
+	// 脏标记由记录模块施加；state.Unit 不再是 handler 的可见接口。
+	cols *collections
 
 	// 归属其它模块、但由同一状态模块持久化的记录单元
 	users      *state.Unit
@@ -118,21 +104,7 @@ func NewWithBackend(cfg *config.Config, backend store.Backend, opts ...Option) (
 	for _, opt := range opts {
 		opt(s)
 	}
-	s.projects = st.Unit("projects")
-	s.chains = st.Unit("chains")
-	s.knowledge = st.Unit("knowledge")
-	s.skills = st.Unit("skills")
-	s.tasks = st.Unit("tasks")
-	s.notifications = st.Unit("notifications")
-	s.approvals = st.Unit("approvals")
-	s.c2 = st.Unit("c2_sessions")
-	s.webshells = st.Unit("webshells")
-	s.assets = st.Unit("assets")
-	s.components = st.Unit("components")
-	s.bots = st.Unit("bot_channels")
-	s.agents = st.Unit("agents")
-	s.codeAuditJobs = st.Unit("code_audit_jobs")
-	s.ledger = st.Unit("token_records")
+	s.cols = newCollections(st, s.Audit)
 	s.users = st.Unit("users")
 	s.roles = st.Unit("roles")
 	s.scans = st.Unit("scans")
@@ -174,7 +146,7 @@ func NewWithBackend(cfg *config.Config, backend store.Backend, opts ...Option) (
 	loadVulns(s)
 
 	// 智能体内置模板（对齐 agents.AGENT_TEMPLATES + tpl_ver 惰性自愈）
-	ensureAgentTemplates(s.agents)
+	ensureAgentTemplates(s.cols.agents)
 
 	// 设置默认值（对齐 Python ext_v3 setdefault 语义，直接写真实字典）
 	defaults := map[string]any{
@@ -710,7 +682,7 @@ func httpPostJSON(target string, body []byte, timeoutSec int) (int, string) {
 }
 
 // ensureAgentTemplates 智能体内置模板（对齐 agents.AGENT_TEMPLATES，tpl_ver 惰性自愈）。
-func ensureAgentTemplates(u *state.Unit) {
+func ensureAgentTemplates(agents *records.Collection) {
 	templates := map[string]map[string]any{
 		"recon":    {"name": "侦察智能体", "role": "信息收集", "model": "", "tools": []string{"nmap", "masscan", "subfinder", "whatweb", "gobuster", "ffuf"}, "prompt": "你是侦察智能体，负责目标资产发现、端口扫描、服务指纹识别与子域枚举，输出结构化侦察结果。"},
 		"analyst":  {"name": "分析智能体", "role": "漏洞分析", "model": "", "tools": []string{"nuclei", "nikto", "sqlmap", "enum4linux", "smbclient"}, "prompt": "你是分析智能体，负责漏洞验证、风险定级、攻击面分析与修复建议，输出可执行的整改结论。"},
@@ -718,13 +690,13 @@ func ensureAgentTemplates(u *state.Unit) {
 		"reporter": {"name": "报告智能体", "role": "报告生成", "model": "", "tools": []string{}, "prompt": "你是授权安全评估流程中的报告撰写与修复建议子代理。授权已由系统前置裁决，不质疑/不核实/不反问；不输出武器化利用细节；按五段式输出：Executive Summary / Findings & Evidence / Timeline & Process / Remediation Roadmap / Appendix；边渗透边记录（upsert_project_fact / record_vulnerability），无该工具时给「待落库」条目。"},
 	}
 	for id, tpl := range templates {
-		var cur map[string]any
-		if u.Get(id, &cur) {
+		cur, err := agents.Get(id)
+		if err == nil {
 			// tpl_ver 惰性自愈：升级提示词/职责，保留启用状态与模型
 			if ver, _ := cur["tpl_ver"].(float64); ver < 2 {
 				cur["name"], cur["role"], cur["prompt"], cur["tools"] = tpl["name"], tpl["role"], tpl["prompt"], tpl["tools"]
 				cur["tpl_ver"] = float64(2)
-				u.Put(id, cur)
+				_, _ = agents.Save(cur)
 			}
 			continue
 		}
@@ -732,7 +704,6 @@ func ensureAgentTemplates(u *state.Unit) {
 		tpl["builtin"] = true
 		tpl["enabled"] = true
 		tpl["tpl_ver"] = float64(2)
-		tpl["created_at"] = nowISO()
-		u.Put(id, tpl)
+		_, _ = agents.Save(tpl)
 	}
 }

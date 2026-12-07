@@ -215,10 +215,10 @@ func TestScanRunThroughInjectedExecutor(t *testing.T) {
 
 	// 扫描完成后自动构建攻击链（仍在同一 goroutine 链路里）。
 	deadline := time.Now().Add(scanTestTimeout)
-	for s.chains.Len() == 0 && time.Now().Before(deadline) {
+	for s.cols.chains.Len() == 0 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	if s.chains.Len() == 0 {
+	if s.cols.chains.Len() == 0 {
 		t.Fatal("auto chain was not built")
 	}
 

@@ -38,7 +38,8 @@ var contractSampleSpecs = []contract.Sample{
 	{Name: "tasks", Request: contract.Request{Method: "GET", Path: "/api/tasks"}},
 	{Name: "notifications", Request: contract.Request{Method: "GET", Path: "/api/notifications"}},
 	{Name: "agents", Request: contract.Request{Method: "GET", Path: "/api/agents"},
-		IgnoreKeys: []string{"created_at"}},
+		// 记录模块统一维护创建/更新时的时间戳，二者都不是 API 形状契约。
+		IgnoreKeys: []string{"created_at", "updated_at"}},
 	{Name: "agents-runs", Request: contract.Request{Method: "GET", Path: "/api/agents/runs"}},
 	{Name: "assets", Request: contract.Request{Method: "GET", Path: "/api/assets"}},
 	{Name: "assets-stats", Request: contract.Request{Method: "GET", Path: "/api/assets/stats"}},

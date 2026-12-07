@@ -113,11 +113,11 @@ func TestChainAIAnalyzeRoute(t *testing.T) {
 	if !result.Success || result.Analysis == "" {
 		t.Fatalf("analyze result = %+v", result)
 	}
-	var chain map[string]any
-	if !s.chains.Get(created.ID, &chain) || chain["ai_analysis"] == "" {
+	chain, err := s.cols.chains.Get(created.ID)
+	if err != nil || chain["ai_analysis"] == "" {
 		t.Fatalf("chain ai_analysis not stored: %+v", chain)
 	}
-	if s.ledger.Len() != 1 {
-		t.Fatalf("token ledger records = %d, want 1", s.ledger.Len())
+	if s.cols.ledger.Len() != 1 {
+		t.Fatalf("token ledger records = %d, want 1", s.cols.ledger.Len())
 	}
 }

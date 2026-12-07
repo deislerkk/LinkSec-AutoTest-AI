@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/report"
 )
 
@@ -257,12 +258,11 @@ func (s *Server) handleAIAgent(w http.ResponseWriter, r *http.Request) {
 
 // ── Token 台账（对齐 token_usage.LEDGER：按任务/对话维度）────────────
 func (s *Server) recordToken(scope, scopeID, title, model string, pt, ct int, note string) {
-	rec := map[string]any{
-		"id": genID(), "scope": scope, "scope_id": scopeID, "title": title,
+	_, _ = s.cols.ledger.Create(records.Record{
+		"scope": scope, "scope_id": scopeID, "title": title,
 		"model": model, "prompt_tokens": pt, "completion_tokens": ct,
-		"total_tokens": pt + ct, "note": note, "created_at": nowISO(),
-	}
-	s.ledger.Put(fmt.Sprint(rec["id"]), rec)
+		"total_tokens": pt + ct, "note": note,
+	})
 }
 
 func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
@@ -271,9 +271,8 @@ func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 		scope = "conversation"
 	}
 	agg := map[string]map[string]any{}
-	for _, raw := range s.ledger.List() {
-		var rec map[string]any
-		if jsonUnmarshal(raw, &rec) != nil || rec["scope"] != scope {
+	for _, rec := range s.cols.ledger.List() {
+		if rec["scope"] != scope {
 			continue
 		}
 		key := fmt.Sprint(rec["scope_id"])
@@ -300,11 +299,7 @@ func (s *Server) handleAITokens(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAITokenStats(w http.ResponseWriter, r *http.Request) {
 	convs, tasks, records := map[string]bool{}, map[string]bool{}, 0
-	for _, raw := range s.ledger.List() {
-		var rec map[string]any
-		if jsonUnmarshal(raw, &rec) != nil {
-			continue
-		}
+	for _, rec := range s.cols.ledger.List() {
 		records++
 		if rec["scope"] == "conversation" {
 			convs[fmt.Sprint(rec["scope_id"])] = true
@@ -318,9 +313,8 @@ func (s *Server) handleAITokenStats(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAITokenDetail(w http.ResponseWriter, r *http.Request) {
 	scopeID := pathValue(r, "scope_id")
 	out := []any{}
-	for _, raw := range s.ledger.List() {
-		var rec map[string]any
-		if jsonUnmarshal(raw, &rec) == nil && fmt.Sprint(rec["scope_id"]) == scopeID {
+	for _, rec := range s.cols.ledger.List() {
+		if fmt.Sprint(rec["scope_id"]) == scopeID {
 			out = append(out, rec)
 		}
 	}

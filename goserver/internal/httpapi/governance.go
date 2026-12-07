@@ -10,6 +10,7 @@ import (
 
 	"linksec/goserver/internal/gov"
 	"linksec/goserver/internal/model"
+	"linksec/goserver/internal/records"
 )
 
 // governedExecTimeout 是审批执行的总预算：审批动作同步执行，必须有上界。
@@ -96,19 +97,20 @@ func (s *Server) actorFor(u *model.User) gov.Actor {
 // openApproval 把待审批动作落成审批单。审批单保存动作 ID、路径参数与
 // 解码后的请求体；批准时据此直接调用执行器，不再重放 HTTP 请求。
 func (s *Server) openApproval(ar gov.ApprovalRequest) (string, error) {
-	aid := genID()
 	requester := ar.Actor.Username
 	if requester == "" {
 		requester = "anonymous"
 	}
-	s.approvals.Put(aid, map[string]any{
-		"id": aid, "action_id": ar.Action.ID, "display": ar.Action.Display,
+	rec, err := s.cols.approvals.Create(records.Record{
+		"action_id": ar.Action.ID, "display": ar.Action.Display,
 		"method": ar.Method, "path": ar.Path, "query_string": ar.Query,
 		"params": ar.Params, "requester": requester, "status": "pending",
-		"json_body": ar.Body, "created_at": nowISO(),
-		"decided_by": nil, "result": nil,
+		"json_body": ar.Body, "decided_by": nil, "result": nil,
 	})
-	return aid, nil
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprint(rec["id"]), nil
 }
 
 // governed 返回受治理路由的 HTTP 适配器：从 Gate 放入上下文的输入里
@@ -192,18 +194,18 @@ func (s *Server) writeExecError(w http.ResponseWriter, err error) {
 
 func (s *Server) execC2Command(_ context.Context, in gov.Input) (any, error) {
 	sid := in.Params["sid"]
-	var rec map[string]any
-	if !s.c2.Get(sid, &rec) {
-		return nil, notFound("会话不存在")
-	}
 	cmd := map[string]any{
 		"id": genID(), "command": orStr(in.Body["command"], ""), "status": "pending",
 		"result": "", "created_at": nowISO(),
 	}
-	cmds, _ := rec["commands"].([]any)
-	rec["commands"] = append(cmds, cmd)
-	rec["last_seen"] = nowISO()
-	s.c2.Put(sid, rec)
+	if _, err := s.cols.c2.Mutate(sid, func(rec records.Record) error {
+		cmds, _ := rec["commands"].([]any)
+		rec["commands"] = append(cmds, cmd)
+		rec["last_seen"] = nowISO()
+		return nil
+	}); err != nil {
+		return nil, notFound("会话不存在")
+	}
 	s.Audit("c2_command", fmt.Sprintf("C2 指令下发：%v", in.Body["command"]))
 	return execResult{Status: http.StatusCreated, Body: cmd}, nil
 }
@@ -226,9 +228,7 @@ func (s *Server) execC2Payload(_ context.Context, in gov.Input) (any, error) {
 }
 
 func (s *Server) execWebshellExec(_ context.Context, in gov.Input) (any, error) {
-	wid := in.Params["wid"]
-	var rec map[string]any
-	if !s.webshells.Get(wid, &rec) {
+	if _, err := s.cols.webshells.Get(in.Params["wid"]); err != nil {
 		return nil, notFound("不存在")
 	}
 	command := orStr(in.Body["command"], "")
@@ -256,8 +256,8 @@ func (s *Server) execTerminal(ctx context.Context, in gov.Input, event string) (
 
 func (s *Server) execSkill(_ context.Context, in gov.Input) (any, error) {
 	sid := in.Params["sid"]
-	var k map[string]any
-	if !s.skills.Get(sid, &k) {
+	k, err := s.cols.skills.Get(sid)
+	if err != nil {
 		return nil, notFound("不存在")
 	}
 	s.Audit("skill_execute", "执行技能 "+orStr(k["name"], sid))
@@ -298,18 +298,19 @@ func bodyMap(v any) map[string]any {
 // reconcileApprovals 把重启前停在 executing 的审批单标记为失败：
 // 进程已中断，无法证明动作执行完成，不能留下永久卡住的审批单。
 func (s *Server) reconcileApprovals() {
-	for _, raw := range s.approvals.List() {
-		var a map[string]any
-		if json.Unmarshal(raw, &a) != nil || a["status"] != "executing" {
+	for _, a := range s.cols.approvals.List() {
+		if a["status"] != "executing" {
 			continue
 		}
 		id := orStr(a["id"], "")
 		if id == "" {
 			continue
 		}
-		a["status"] = "failed"
-		a["result"] = "执行中断（服务重启）"
-		a["http_status"] = nil
-		s.approvals.Put(id, a)
+		_, _ = s.cols.approvals.Mutate(id, func(rec records.Record) error {
+			rec["status"] = "failed"
+			rec["result"] = "执行中断（服务重启）"
+			rec["http_status"] = nil
+			return nil
+		})
 	}
 }

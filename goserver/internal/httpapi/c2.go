@@ -1,10 +1,10 @@
 package httpapi
 
 import (
-	"fmt"
 	"net/http"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/records"
 )
 
 // registerC2 注册 C2 / WebShell / 终端路由。
@@ -19,80 +19,53 @@ func (s *Server) registerC2(r *gov.Router) {
 	r.Route("POST /api/c2/payload", "c2.payload", s.governed("c2.payload"))
 	r.Route("GET /api/webshells", "webshell.list", s.handleListWebshells)
 	r.Route("POST /api/webshells", "webshell.add", s.handleAddWebshell)
-	r.Route("GET /api/webshells/{wid}", "webshell.read", s.handleWebshellOps)
-	r.Route("PUT /api/webshells/{wid}", "webshell.update", s.handleWebshellOps)
-	r.Route("DELETE /api/webshells/{wid}", "webshell.delete", s.handleWebshellOps)
+	webshellOps := recordOps(s.cols.webshells, "wid")
+	r.Route("GET /api/webshells/{wid}", "webshell.read", webshellOps)
+	r.Route("PUT /api/webshells/{wid}", "webshell.update", webshellOps)
+	r.Route("DELETE /api/webshells/{wid}", "webshell.delete", webshellOps)
 	r.Route("POST /api/webshells/{wid}/exec", "webshell.exec", s.governed("webshell.exec"))
 	r.Route("POST /api/terminal/exec", "terminal.exec", s.governed("terminal.exec"))
 	r.Route("POST /api/terminal/stream", "terminal.stream", s.governed("terminal.stream"))
 }
 
 func (s *Server) handleListC2(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.c2.List())
+	writeJSON(w, 200, s.cols.c2.List())
 }
 
 func (s *Server) handleRegisterC2(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	sid := genID()
-	rec := map[string]any{
-		"id": sid, "host": orStr(d["host"], "unknown"), "os": orStr(d["os"], "Linux"),
-		"arch": orStr(d["arch"], "x64"), "user": orStr(d["user"], ""),
-		"pid": d["pid"], "ip": requestIP(r), "alive": true,
-		"last_seen": nowISO(), "registered_at": nowISO(), "commands": []any{}, "tags": d["tags"],
+	rec, err := s.cols.c2.Create(records.Record{
+		"host": d["host"], "os": d["os"], "arch": d["arch"], "user": d["user"],
+		"pid": d["pid"], "ip": requestIP(r), "tags": d["tags"],
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	s.c2.Put(sid, rec)
-	s.Audit("c2_beacon", fmt.Sprintf("新 Beacon 上线：%v @ %s", d["host"], requestIP(r)))
 	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleC2Commands(w http.ResponseWriter, r *http.Request) {
-	sid := pathValue(r, "sid")
-	var rec map[string]any
-	if !s.c2.Get(sid, &rec) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	rec, err := s.cols.c2.Get(pathValue(r, "sid"))
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
 	writeJSON(w, 200, rec["commands"])
 }
 
 func (s *Server) handleListWebshells(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.webshells.List())
+	writeJSON(w, 200, s.cols.webshells.List())
 }
 
 func (s *Server) handleAddWebshell(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	wid := genID()
-	rec := map[string]any{
-		"id": wid, "url": orStr(d["url"], ""), "type": orStr(d["type"], "JSP"),
-		"status": "active", "created_at": nowISO(),
-	}
-	s.webshells.Put(wid, rec)
-	s.Audit("webshell_add", "登记 WebShell "+orStr(d["url"], wid))
-	writeJSON(w, 201, rec)
-}
-
-func (s *Server) handleWebshellOps(w http.ResponseWriter, r *http.Request) {
-	wid := pathValue(r, "wid")
-	var rec map[string]any
-	if !s.webshells.Get(wid, &rec) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	rec, err := s.cols.webshells.Create(records.Record{"url": d["url"], "type": d["type"]})
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, 200, rec)
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for k, v := range d {
-			rec[k] = v
-		}
-		s.webshells.Put(wid, rec)
-		writeJSON(w, 200, rec)
-	case http.MethodDelete:
-		s.webshells.Delete(wid)
-		writeJSON(w, 200, map[string]any{"deleted": wid})
-	}
+	writeJSON(w, 201, rec)
 }

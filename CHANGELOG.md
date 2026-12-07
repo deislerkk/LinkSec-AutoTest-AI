@@ -19,6 +19,17 @@
 
 ## 迭代记录
 
+### 未发布（2026-12-07）· 记录集合：15 类记录共用一个 CRUD 模块
+
+- 变更范围：后端（Go）、测试、ADR、文档
+- 内容：
+  1. **新增 `goserver/internal/records`**：一类记录的深模块，拥有 `Create / Get / Update / Mutate / Delete / Save / List`；键策略、可写字段、保留字段、创建默认值、不变量校验、审计与脏标记都在模块内施加，`state.Unit` 不再是 handler 的可见接口。
+  2. **15 类记录收敛**：项目、攻击链、知识、技能、任务、通知、审批、C2、WebShell、资产、组件、机器人、智能体、审计作业、Token 台账的领域差异集中到 `httpapi.collections` 的 `records.Spec`；新增一类记录 = 加一条 Spec。
+  3. **handler 只保留 HTTP 语义**：`recordOps` 是唯一的 GET/PUT/DELETE 适配器，`writeRecordError` 统一 404/400/500；C2 指令、攻击链步骤、资产链接/合并、审批状态机、项目黑板、组件提取改用 `Mutate` 的原子读改写，不再有并发丢字段。
+  4. **行为统一**：客户端不能覆盖 `id/created_at/updated_at`；删除不存在的记录返回 404；`updated_at` 由模块维护。审计事件名保持与前端映射一致。
+  5. **测试**：`records` 覆盖身份分配、字段策略、校验、并发 `Mutate`、脏标记粒度与 `Save` 语义；HTTP 层新增字段策略、并发链接、删除 404 回归；`make test` 继续限制包/测试并行、线程、堆与总时长。
+  6. **文档**：新增 ADR-0006；GLOSSARY 增加「记录集合」「记录动作」；goserver README 与 AGENTS.md 补充模块说明与测试资源约束。
+
 ### 未发布（2026-12-07）· 后端收敛：Go 单一执行后端 + API 契约夹具
 
 - 变更范围：后端、部署、契约夹具、ADR、文档

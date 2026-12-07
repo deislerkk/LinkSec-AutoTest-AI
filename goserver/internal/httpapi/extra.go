@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"linksec/goserver/internal/records"
 	"linksec/goserver/internal/scanner"
 )
 
@@ -22,7 +23,7 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 
 // ── 项目管理 ───────────────────────────────────────────────────────
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.projects.List())
+	writeJSON(w, 200, s.cols.projects.List())
 }
 
 func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
@@ -32,82 +33,56 @@ func (s *Server) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		Scope       []string `json:"scope"`
 	}
 	_ = readJSON(r, &d)
-	pid := genID()
-	proj := map[string]any{
-		"id": pid, "name": orStr(d.Name, "未命名项目"), "description": d.Description,
-		"scope": d.Scope, "status": "active", "scan_ids": []string{}, "vuln_ids": []string{},
-		"facts": map[string]any{}, "created_at": nowISO(), "updated_at": nowISO(),
+	proj, err := s.cols.projects.Create(records.Record{
+		"name": d.Name, "description": d.Description, "scope": d.Scope,
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	s.projects.Put(pid, proj)
-	s.Audit("project_create", "创建项目 "+fmt.Sprint(proj["name"]))
 	writeJSON(w, 201, proj)
-}
-
-func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
-	pid := pathValue(r, "pid")
-	var p map[string]any
-	if !s.projects.Get(pid, &p) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	writeJSON(w, 200, p)
-}
-
-func (s *Server) handleUpdateProject(w http.ResponseWriter, r *http.Request) {
-	pid := pathValue(r, "pid")
-	var p map[string]any
-	if !s.projects.Get(pid, &p) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	var d map[string]any
-	_ = readJSON(r, &d)
-	for k, v := range d {
-		if k != "id" && k != "created_at" {
-			p[k] = v
-		}
-	}
-	p["updated_at"] = nowISO()
-	s.projects.Put(pid, p)
-	writeJSON(w, 200, p)
-}
-
-func (s *Server) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
-	pid := pathValue(r, "pid")
-	if !s.projects.Delete(pid) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	writeJSON(w, 200, map[string]any{"deleted": pid})
 }
 
 func (s *Server) handleProjectFacts(w http.ResponseWriter, r *http.Request) {
 	pid := pathValue(r, "pid")
-	var p map[string]any
-	if !s.projects.Get(pid, &p) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	if r.Method != http.MethodPut {
+		proj, err := s.cols.projects.Get(pid)
+		if err != nil {
+			writeRecordError(w, err)
+			return
+		}
+		facts, _ := proj["facts"].(map[string]any)
+		if facts == nil {
+			facts = map[string]any{}
+		}
+		writeJSON(w, 200, facts)
 		return
 	}
-	facts, _ := p["facts"].(map[string]any)
-	if facts == nil {
-		facts = map[string]any{}
-	}
-	if r.Method == http.MethodPut {
-		var d map[string]any
-		_ = readJSON(r, &d)
+
+	var d map[string]any
+	_ = readJSON(r, &d)
+	proj, err := s.cols.projects.Mutate(pid, func(rec records.Record) error {
+		facts, _ := rec["facts"].(map[string]any)
+		if facts == nil {
+			facts = map[string]any{}
+		}
 		for k, v := range d {
 			facts[k] = v
 		}
-		p["facts"] = facts
-		p["updated_at"] = nowISO()
-		s.projects.Put(pid, p)
+		rec["facts"] = facts
+		return nil
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
+	facts, _ := proj["facts"].(map[string]any)
 	writeJSON(w, 200, facts)
 }
 
 // ── 攻击链 ─────────────────────────────────────────────────────────
 func (s *Server) handleListChains(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.chains.List())
+	writeJSON(w, 200, s.cols.chains.List())
 }
 
 func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request) {
@@ -118,60 +93,41 @@ func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request) {
 		RiskLevel string `json:"risk_level"`
 	}
 	_ = readJSON(r, &d)
-	cid := genID()
-	chain := map[string]any{
-		"id": cid, "name": orStr(d.Name, "未命名攻击链"), "project_id": d.ProjectID,
-		"steps": d.Steps, "status": "building",
-		"risk_level": orStr(d.RiskLevel, "high"), "created_at": nowISO(),
-	}
-	s.chains.Put(cid, chain)
-	s.Audit("chain_create", "创建攻击链 "+fmt.Sprint(chain["name"]))
-	writeJSON(w, 201, chain)
-}
-
-func (s *Server) handleChainOps(w http.ResponseWriter, r *http.Request) {
-	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.chains.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	chain, err := s.cols.chains.Create(records.Record{
+		"name": d.Name, "project_id": d.ProjectID,
+		"steps": d.Steps, "risk_level": d.RiskLevel,
+	})
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, 200, c)
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for k, v := range d {
-			c[k] = v
-		}
-		s.chains.Put(cid, c)
-		writeJSON(w, 200, c)
-	case http.MethodDelete:
-		s.chains.Delete(cid)
-		writeJSON(w, 200, map[string]any{"deleted": cid})
-	}
+	writeJSON(w, 201, chain)
 }
 
 // handleChainAIAnalyze POST /api/chains/{cid}/ai-analyze：
 // 攻击链 AI 分析走与 /api/ai/analyze 相同的分析入口与 Token 台账。
 func (s *Server) handleChainAIAnalyze(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.chains.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	chain, err := s.cols.chains.Get(cid)
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	steps, _ := json.Marshal(c["steps"])
+	steps, _ := json.Marshal(chain["steps"])
 	result, err := s.analyzePrompt("分析以下攻击链步骤，评估风险并给出改进建议：\n" + string(steps))
 	if err != nil {
 		writeJSON(w, 502, map[string]any{"error": err.Error()})
 		return
 	}
-	c["ai_analysis"] = result["analysis"]
-	s.chains.Put(cid, c)
+	if _, err := s.cols.chains.Mutate(cid, func(rec records.Record) error {
+		rec["ai_analysis"] = result["analysis"]
+		return nil
+	}); err != nil {
+		writeRecordError(w, err)
+		return
+	}
 	usage := result["usage"].(map[string]any)
-	s.recordToken("task", cid, "攻击链分析 "+orStr(c["name"], ""), fmt.Sprint(result["model"]),
+	s.recordToken("task", cid, "攻击链分析 "+orStr(chain["name"], ""), fmt.Sprint(result["model"]),
 		intNum(usage["prompt_tokens"]), intNum(usage["completion_tokens"]), "攻击链 AI 分析")
 	s.Audit("chain_ai_analyze", "攻击链 "+cid+" AI 分析")
 	writeJSON(w, 200, result)
@@ -179,13 +135,13 @@ func (s *Server) handleChainAIAnalyze(w http.ResponseWriter, r *http.Request) {
 
 // handleChainGraph 攻击链图谱（nodes/edges 由 steps 派生）。
 func (s *Server) handleChainGraph(w http.ResponseWriter, r *http.Request) {
-	var c map[string]any
-	if !s.chains.Get(pathValue(r, "cid"), &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	chain, err := s.cols.chains.Get(pathValue(r, "cid"))
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	steps, _ := c["steps"].([]any)
-	nodes := []map[string]any{{"id": "root", "label": orStr(c["name"], "攻击链"), "kind": "chain"}}
+	steps, _ := chain["steps"].([]any)
+	nodes := []map[string]any{{"id": "root", "label": orStr(chain["name"], "攻击链"), "kind": "chain"}}
 	edges := []map[string]any{}
 	prev := "root"
 	for i, st := range steps {
@@ -203,67 +159,84 @@ func (s *Server) handleChainGraph(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleChainSteps(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.chains.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	if r.Method == http.MethodPost {
+		var step map[string]any
+		_ = readJSON(r, &step)
+		if step["timestamp"] == nil {
+			step["timestamp"] = nowISO()
+		}
+		chain, err := s.cols.chains.Mutate(cid, func(rec records.Record) error {
+			steps, _ := rec["steps"].([]any)
+			rec["steps"] = append(steps, step)
+			return nil
+		})
+		if err != nil {
+			writeRecordError(w, err)
+			return
+		}
+		steps, _ := chain["steps"].([]any)
+		writeJSON(w, 200, steps)
 		return
 	}
-	steps, _ := c["steps"].([]any)
+	chain, err := s.cols.chains.Get(cid)
+	if err != nil {
+		writeRecordError(w, err)
+		return
+	}
+	steps, _ := chain["steps"].([]any)
 	if steps == nil {
 		steps = []any{}
-	}
-	if r.Method == http.MethodPost {
-		var d map[string]any
-		_ = readJSON(r, &d)
-		if d["timestamp"] == nil {
-			d["timestamp"] = nowISO()
-		}
-		steps = append(steps, d)
-		c["steps"] = steps
-		s.chains.Put(cid, c)
 	}
 	writeJSON(w, 200, steps)
 }
 
+// errChainStepMissing 表示攻击链步骤下标越界（HTTP 404，不是记录不存在）。
+var errChainStepMissing = errors.New("步骤不存在")
+
 func (s *Server) handleChainStepPut(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.chains.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	steps, _ := c["steps"].([]any)
 	idx := int(pathValueInt(r, "idx"))
-	if idx < 0 || idx >= len(steps) {
+	var d map[string]any
+	_ = readJSON(r, &d)
+	var updated any
+	_, err := s.cols.chains.Mutate(cid, func(rec records.Record) error {
+		steps, _ := rec["steps"].([]any)
+		if idx < 0 || idx >= len(steps) {
+			return errChainStepMissing
+		}
+		if sm, ok := steps[idx].(map[string]any); ok {
+			for k, v := range d {
+				sm[k] = v
+			}
+			updated = sm
+		}
+		return nil
+	})
+	if errors.Is(err, errChainStepMissing) {
 		writeJSON(w, 404, map[string]any{"error": "步骤不存在"})
 		return
 	}
-	var d map[string]any
-	_ = readJSON(r, &d)
-	for k, v := range d {
-		if sm, ok := steps[idx].(map[string]any); ok {
-			sm[k] = v
-		}
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	c["steps"] = steps
-	s.chains.Put(cid, c)
-	writeJSON(w, 200, steps[idx])
+	writeJSON(w, 200, updated)
 }
 
 // ── 知识库 / 技能包 / 任务 / 通知 ─────────────────────────────────────
 func (s *Server) handleListKnowledge(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.knowledge.List())
+	writeJSON(w, 200, s.cols.knowledge.List())
 }
 
 func (s *Server) handleCreateKnowledge(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	kid := genID()
-	d["id"] = kid
-	d["created_at"] = nowISO()
-	s.knowledge.Put(kid, d)
-	s.Audit("knowledge_create", "新增知识 "+orStr(d["title"], kid))
-	writeJSON(w, 201, d)
+	rec, err := s.cols.knowledge.Create(d)
+	if err != nil {
+		writeRecordError(w, err)
+		return
+	}
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleKnowledgeSearch(w http.ResponseWriter, r *http.Request) {
@@ -271,126 +244,49 @@ func (s *Server) handleKnowledgeSearch(w http.ResponseWriter, r *http.Request) {
 		Q string `json:"q"`
 	}
 	_ = readJSON(r, &d)
-	var hits []any
-	for _, raw := range s.knowledge.List() {
-		var k map[string]any
-		if json.Unmarshal(raw, &k) != nil {
-			continue
-		}
+	hits := []any{}
+	q := strings.ToLower(d.Q)
+	for _, k := range s.cols.knowledge.List() {
 		hay := fmt.Sprintf("%v %v %v", k["title"], k["content"], k["tags"])
-		if strings.Contains(strings.ToLower(hay), strings.ToLower(d.Q)) {
+		if strings.Contains(strings.ToLower(hay), q) {
 			hits = append(hits, k)
 		}
 	}
 	writeJSON(w, 200, map[string]any{"items": hits, "total": len(hits)})
 }
 
-func (s *Server) handleKnowledgeOps(w http.ResponseWriter, r *http.Request) {
-	kid := pathValue(r, "kid")
-	var k map[string]any
-	if !s.knowledge.Get(kid, &k) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, 200, k)
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for kk, vv := range d {
-			k[kk] = vv
-		}
-		k["updated_at"] = nowISO()
-		s.knowledge.Put(kid, k)
-		writeJSON(w, 200, k)
-	case http.MethodDelete:
-		s.knowledge.Delete(kid)
-		writeJSON(w, 200, map[string]any{"deleted": kid})
-	}
-}
-
 func (s *Server) handleListSkills(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.skills.List())
+	writeJSON(w, 200, s.cols.skills.List())
 }
 
 func (s *Server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	sid := genID()
-	d["id"] = sid
-	d["enabled"] = true
-	d["created_at"] = nowISO()
-	s.skills.Put(sid, d)
-	s.Audit("skill_create", "创建技能 "+orStr(d["name"], sid))
-	writeJSON(w, 201, d)
-}
-
-func (s *Server) handleSkillOps(w http.ResponseWriter, r *http.Request) {
-	sid := pathValue(r, "sid")
-	var k map[string]any
-	if !s.skills.Get(sid, &k) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	rec, err := s.cols.skills.Create(d)
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, 200, k)
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for kk, vv := range d {
-			k[kk] = vv
-		}
-		s.skills.Put(sid, k)
-		writeJSON(w, 200, k)
-	case http.MethodDelete:
-		s.skills.Delete(sid)
-		writeJSON(w, 200, map[string]any{"deleted": sid})
-	}
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.tasks.List())
+	writeJSON(w, 200, s.cols.tasks.List())
 }
 
 func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	tid := genID()
-	d["id"] = tid
-	if d["status"] == nil {
-		d["status"] = "pending"
-	}
-	d["created_at"] = nowISO()
-	s.tasks.Put(tid, d)
-	s.Audit("task_create", "创建任务 "+orStr(d["title"], tid))
-	writeJSON(w, 201, d)
-}
-
-func (s *Server) handleTaskOps(w http.ResponseWriter, r *http.Request) {
-	tid := pathValue(r, "tid")
-	var k map[string]any
-	if !s.tasks.Get(tid, &k) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+	rec, err := s.cols.tasks.Create(d)
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	if r.Method == http.MethodGet {
-		writeJSON(w, 200, k)
-		return
-	}
-	var d map[string]any
-	_ = readJSON(r, &d)
-	for kk, vv := range d {
-		k[kk] = vv
-	}
-	k["updated_at"] = nowISO()
-	s.tasks.Put(tid, k)
-	writeJSON(w, 200, k)
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request) {
-	items := s.notifications.List()
+	items := s.cols.notifications.List()
 	if len(items) > 50 {
 		items = items[len(items)-50:]
 	}
@@ -400,10 +296,10 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleSendNotification(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	n := map[string]any{
-		"id": genID(), "type": orStr(d["type"], "info"),
+	n := records.Record{
+		"type":  orStr(d["type"], "info"),
 		"title": orStr(d["title"], ""), "message": orStr(d["message"], ""),
-		"channel": orStr(d["channel"], "system"), "sent_at": nowISO(),
+		"channel": orStr(d["channel"], "system"),
 	}
 	// 真实 webhook 通道：校验 URL 并投递（对齐 Python bots._validate_url 语义）
 	if ch, _ := n["channel"].(string); ch == "dingtalk" || ch == "feishu" || ch == "wechat" {
@@ -422,9 +318,12 @@ func (s *Server) handleSendNotification(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	s.notifications.Put(fmt.Sprint(n["id"]), n)
-	s.Audit("notification_send", fmt.Sprintf("发送通知：%v（%v）", n["title"], n["channel"]))
-	writeJSON(w, 200, n)
+	rec, err := s.cols.notifications.Create(n)
+	if err != nil {
+		writeRecordError(w, err)
+		return
+	}
+	writeJSON(w, 200, rec)
 }
 
 // ── 审计日志 / 漏洞状态流转 ─────────────────────────────────────────

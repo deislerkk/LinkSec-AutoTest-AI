@@ -1,11 +1,11 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 
 	"linksec/goserver/internal/gov"
+	"linksec/goserver/internal/records"
 )
 
 // ── 资产管理 + 组件管理 ─────────────────────────────────────────────
@@ -16,9 +16,10 @@ func (s *Server) registerAssets(r *gov.Router) {
 	r.HandleFunc("POST /api/assets/import", s.handleAssetsImport)
 	r.HandleFunc("GET /api/assets/export", s.handleAssetsExport)
 	r.HandleFunc("POST /api/assets/merge", s.handleAssetsMerge)
-	r.HandleFunc("GET /api/assets/{aid}", s.handleAssetOps)
-	r.HandleFunc("PUT /api/assets/{aid}", s.handleAssetOps)
-	r.HandleFunc("DELETE /api/assets/{aid}", s.handleAssetOps)
+	assetOps := recordOps(s.cols.assets, "aid")
+	r.HandleFunc("GET /api/assets/{aid}", assetOps)
+	r.HandleFunc("PUT /api/assets/{aid}", assetOps)
+	r.HandleFunc("DELETE /api/assets/{aid}", assetOps)
 	r.HandleFunc("POST /api/assets/{aid}/link-vuln", s.handleAssetLinkVuln)
 	r.HandleFunc("POST /api/assets/{aid}/link-scan", s.handleAssetLinkScan)
 
@@ -26,11 +27,27 @@ func (s *Server) registerAssets(r *gov.Router) {
 	r.HandleFunc("POST /api/components", s.handleCreateComponent)
 	r.HandleFunc("GET /api/components/stats", s.handleComponentsStats)
 	r.HandleFunc("POST /api/components/extract", s.handleComponentsExtract)
-	r.HandleFunc("GET /api/components/{cid}", s.handleComponentOps)
-	r.HandleFunc("PUT /api/components/{cid}", s.handleComponentOps)
-	r.HandleFunc("DELETE /api/components/{cid}", s.handleComponentOps)
+	componentOps := recordOps(s.cols.components, "cid")
+	r.HandleFunc("GET /api/components/{cid}", componentOps)
+	r.HandleFunc("PUT /api/components/{cid}", componentOps)
+	r.HandleFunc("DELETE /api/components/{cid}", componentOps)
 	r.HandleFunc("GET /api/components/{cid}/vulns", s.handleComponentVulns)
 	r.HandleFunc("POST /api/components/{cid}/vulns", s.handleComponentVulns)
+}
+
+// sameAsset 是资产去重的唯一判定：type + value 相同即同一资产。
+func sameAsset(a records.Record, atype, value any) bool {
+	return a["type"] == atype && a["value"] == value
+}
+
+// findAsset 在资产集合里按 type + value 查找。
+func (s *Server) findAsset(atype, value any) (records.Record, bool) {
+	for _, a := range s.cols.assets.List() {
+		if sameAsset(a, atype, value) {
+			return a, true
+		}
+	}
+	return nil, false
 }
 
 func (s *Server) handleListAssets(w http.ResponseWriter, r *http.Request) {
@@ -38,11 +55,7 @@ func (s *Server) handleListAssets(w http.ResponseWriter, r *http.Request) {
 	atype, risk := q.Get("type"), q.Get("risk")
 	page, per := atoiDefault(q.Get("page"), 1), atoiDefault(q.Get("per_page"), 50)
 	items := []any{}
-	for _, raw := range s.assets.List() {
-		var a map[string]any
-		if jsonUnmarshal(raw, &a) != nil {
-			continue
-		}
+	for _, a := range s.cols.assets.List() {
 		if atype != "" && a["type"] != atype {
 			continue
 		}
@@ -68,37 +81,24 @@ func (s *Server) handleCreateAsset(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
 	// 去重（对齐 asset_store：同 type+value 返回 duplicate）
-	for _, raw := range s.assets.List() {
-		var a map[string]any
-		if jsonUnmarshal(raw, &a) == nil && a["type"] == d["type"] && a["value"] == d["value"] {
-			writeJSON(w, 200, map[string]any{"asset": a, "duplicate": true})
-			return
-		}
+	if a, ok := s.findAsset(d["type"], d["value"]); ok {
+		writeJSON(w, 200, map[string]any{"asset": a, "duplicate": true})
+		return
 	}
-	aid := genID()
-	d["id"] = aid
-	d["created_at"] = nowISO()
-	if d["vuln_ids"] == nil {
-		d["vuln_ids"] = []any{}
+	rec, err := s.cols.assets.Create(d)
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	if d["tags"] == nil {
-		d["tags"] = []any{}
-	}
-	s.assets.Put(aid, d)
-	s.Audit("asset_create", fmt.Sprintf("新增资产 %v:%v", d["type"], d["value"]))
-	writeJSON(w, 201, d)
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleAssetsStats(w http.ResponseWriter, r *http.Request) {
 	stats := map[string]any{"total": 0, "by_type": map[string]int{}, "by_risk": map[string]int{}}
-	for _, raw := range s.assets.List() {
-		var a map[string]any
-		if jsonUnmarshal(raw, &a) != nil {
-			continue
-		}
+	bt := stats["by_type"].(map[string]int)
+	br := stats["by_risk"].(map[string]int)
+	for _, a := range s.cols.assets.List() {
 		stats["total"] = stats["total"].(int) + 1
-		bt := stats["by_type"].(map[string]int)
-		br := stats["by_risk"].(map[string]int)
 		bt[fmt.Sprint(a["type"])]++
 		br[fmt.Sprint(a["risk"])]++
 	}
@@ -112,20 +112,14 @@ func (s *Server) handleAssetsImport(w http.ResponseWriter, r *http.Request) {
 	_ = readJSON(r, &d)
 	created, dup := 0, 0
 	for _, it := range d.Items {
-		exists := false
-		for _, raw := range s.assets.List() {
-			var a map[string]any
-			if jsonUnmarshal(raw, &a) == nil && a["type"] == it["type"] && a["value"] == it["value"] {
-				exists = true
-			}
-		}
-		if exists {
+		if _, exists := s.findAsset(it["type"], it["value"]); exists {
 			dup++
 			continue
 		}
-		it["id"] = genID()
-		it["created_at"] = nowISO()
-		s.assets.Put(fmt.Sprint(it["id"]), it)
+		if _, err := s.cols.assets.Create(it); err != nil {
+			writeRecordError(w, err)
+			return
+		}
 		created++
 	}
 	s.Audit("asset_import", fmt.Sprintf("导入资产：新增 %d，重复 %d", created, dup))
@@ -134,11 +128,8 @@ func (s *Server) handleAssetsImport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAssetsExport(w http.ResponseWriter, r *http.Request) {
 	items := []any{}
-	for _, raw := range s.assets.List() {
-		var a map[string]any
-		if jsonUnmarshal(raw, &a) == nil {
-			items = append(items, a)
-		}
+	for _, a := range s.cols.assets.List() {
+		items = append(items, a)
 	}
 	w.Header().Set("Content-Disposition", "attachment; filename=assets.json")
 	writeJSON(w, 200, map[string]any{"items": items, "exported_at": nowISO()})
@@ -150,129 +141,99 @@ func (s *Server) handleAssetsMerge(w http.ResponseWriter, r *http.Request) {
 		Target string   `json:"target_id"`
 	}
 	_ = readJSON(r, &d)
-	var target map[string]any
-	if !s.assets.Get(d.Target, &target) {
+	if _, err := s.cols.assets.Get(d.Target); err != nil {
 		writeJSON(w, 404, map[string]any{"error": "目标资产不存在"})
 		return
 	}
-	merged := 0
-	for _, sid := range d.Source {
-		if sid == d.Target {
-			continue
+	// 先在目标记录的读改写里合并来源资产，再删除来源：集合锁内不调用
+	// 会再次加锁的方法，删除放到锁外。
+	sources := []string{}
+	target, err := s.cols.assets.Mutate(d.Target, func(t records.Record) error {
+		vidMap := map[string]bool{}
+		for _, v := range anySlice(t["vuln_ids"]) {
+			vidMap[fmt.Sprint(v)] = true
 		}
-		var src map[string]any
-		if s.assets.Get(sid, &src) {
-			// 合并 vuln_ids / tags
-			vidMap := map[string]bool{}
-			for _, v := range anySlice(target["vuln_ids"]) {
-				vidMap[fmt.Sprint(v)] = true
+		for _, sid := range d.Source {
+			if sid == d.Target {
+				continue
+			}
+			src, err := s.cols.assets.Get(sid)
+			if err != nil {
+				continue
 			}
 			for _, v := range anySlice(src["vuln_ids"]) {
 				vidMap[fmt.Sprint(v)] = true
 			}
-			target["vuln_ids"] = mapKeys(vidMap)
-			s.assets.Delete(sid)
-			merged++
+			sources = append(sources, sid)
 		}
-	}
-	s.assets.Put(d.Target, target)
-	s.Audit("asset_merge", fmt.Sprintf("合并资产 %d 项 → %s", merged, d.Target))
-	writeJSON(w, 200, map[string]any{"merged": merged, "asset": target})
-}
-
-func (s *Server) handleAssetOps(w http.ResponseWriter, r *http.Request) {
-	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.assets.Get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
+		t["vuln_ids"] = mapKeys(vidMap)
+		return nil
+	})
+	if err != nil {
+		writeRecordError(w, err)
 		return
 	}
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, 200, a)
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for k, v := range d {
-			a[k] = v
-		}
-		s.assets.Put(aid, a)
-		writeJSON(w, 200, a)
-	case http.MethodDelete:
-		s.assets.Delete(aid)
-		writeJSON(w, 200, map[string]any{"deleted": aid})
+	for _, sid := range sources {
+		_ = s.cols.assets.Delete(sid)
 	}
+	s.Audit("asset_merge", fmt.Sprintf("合并资产 %d 项 → %s", len(sources), d.Target))
+	writeJSON(w, 200, map[string]any{"merged": len(sources), "asset": target})
 }
 
 func (s *Server) handleAssetLinkVuln(w http.ResponseWriter, r *http.Request) {
-	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.assets.Get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	var d struct {
 		VulnID string `json:"vuln_id"`
 	}
 	_ = readJSON(r, &d)
-	ids := anySlice(a["vuln_ids"])
-	ids = append(ids, d.VulnID)
-	a["vuln_ids"] = dedupAny(ids)
-	s.assets.Put(aid, a)
+	a, err := s.cols.assets.Mutate(pathValue(r, "aid"), func(a records.Record) error {
+		a["vuln_ids"] = dedupAny(append(anySlice(a["vuln_ids"]), d.VulnID))
+		return nil
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
+	}
 	writeJSON(w, 200, a)
 }
 
 func (s *Server) handleAssetLinkScan(w http.ResponseWriter, r *http.Request) {
-	aid := pathValue(r, "aid")
-	var a map[string]any
-	if !s.assets.Get(aid, &a) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	var d struct {
 		ScanID string `json:"scan_id"`
 	}
 	_ = readJSON(r, &d)
-	ids := anySlice(a["scan_ids"])
-	ids = append(ids, d.ScanID)
-	a["scan_ids"] = dedupAny(ids)
-	if a["scan_count"] != nil {
-		a["scan_count"] = a["scan_count"].(float64) + 1
-	} else {
-		a["scan_count"] = float64(1)
+	a, err := s.cols.assets.Mutate(pathValue(r, "aid"), func(a records.Record) error {
+		a["scan_ids"] = dedupAny(append(anySlice(a["scan_ids"]), d.ScanID))
+		a["scan_count"] = float64(intNum(a["scan_count"]) + 1)
+		a["last_scan"] = nowISO()
+		return nil
+	})
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	a["last_scan"] = nowISO()
-	s.assets.Put(aid, a)
 	writeJSON(w, 200, a)
 }
 
 // ── 组件 ───────────────────────────────────────────────────────────
 func (s *Server) handleListComponents(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, 200, s.components.List())
+	writeJSON(w, 200, s.cols.components.List())
 }
 
 func (s *Server) handleCreateComponent(w http.ResponseWriter, r *http.Request) {
 	var d map[string]any
 	_ = readJSON(r, &d)
-	cid := genID()
-	d["id"] = cid
-	d["created_at"] = nowISO()
-	if d["vuln_ids"] == nil {
-		d["vuln_ids"] = []any{}
+	rec, err := s.cols.components.Create(d)
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
-	s.components.Put(cid, d)
-	s.Audit("component_create", fmt.Sprintf("新增组件 %v %v", d["name"], d["version"]))
-	writeJSON(w, 201, d)
+	writeJSON(w, 201, rec)
 }
 
 func (s *Server) handleComponentsStats(w http.ResponseWriter, r *http.Request) {
 	total, withVuln := 0, 0
 	byHost := map[string]int{}
-	for _, raw := range s.components.List() {
-		var c map[string]any
-		if jsonUnmarshal(raw, &c) != nil {
-			continue
-		}
+	for _, c := range s.cols.components.List() {
 		total++
 		if len(anySlice(c["vuln_ids"])) > 0 {
 			withVuln++
@@ -300,79 +261,64 @@ func (s *Server) handleComponentsExtract(w http.ResponseWriter, r *http.Request)
 				continue
 			}
 			key := fmt.Sprintf("%s:%d:%s", h.IP, p.Port, p.Service)
-			found := false
-			for _, raw := range s.components.List() {
-				var c map[string]any
-				if jsonUnmarshal(raw, &c) == nil && c["dedup_key"] == key {
+			if existing := s.componentByDedupKey(key); existing != "" {
+				if _, err := s.cols.components.Mutate(existing, func(c records.Record) error {
 					c["version"] = p.Version
-					c["updated_at"] = nowISO()
-					s.components.Put(fmt.Sprint(c["id"]), c)
-					found, updated = true, updated+1
+					return nil
+				}); err == nil {
+					updated++
 				}
+				continue
 			}
-			if !found {
-				cid := genID()
-				s.components.Put(cid, map[string]any{
-					"id": cid, "name": p.Service, "version": p.Version,
-					"host": h.IP, "port": p.Port, "proto": p.Proto,
-					"dedup_key": key, "vuln_ids": []any{},
-					"created_at": nowISO(), "updated_at": nowISO(),
-				})
-				created++
+			if _, err := s.cols.components.Create(records.Record{
+				"name": p.Service, "version": p.Version,
+				"host": h.IP, "port": p.Port, "proto": p.Proto,
+				"dedup_key": key,
+			}); err != nil {
+				writeRecordError(w, err)
+				return
 			}
+			created++
 		}
 	}
 	s.Audit("component_extract", fmt.Sprintf("扫描 %s 自动提取组件：新增 %d，更新 %d", d.ScanID, created, updated))
 	writeJSON(w, 200, map[string]any{"created": created, "updated": updated})
 }
 
-func (s *Server) handleComponentOps(w http.ResponseWriter, r *http.Request) {
-	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.components.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, 200, c)
-	case http.MethodPut:
-		var d map[string]any
-		_ = readJSON(r, &d)
-		for k, v := range d {
-			c[k] = v
+// componentByDedupKey 返回去重键对应的组件 ID；不存在返回空串。
+func (s *Server) componentByDedupKey(key string) string {
+	for _, c := range s.cols.components.List() {
+		if c["dedup_key"] == key {
+			return fmt.Sprint(c["id"])
 		}
-		s.components.Put(cid, c)
-		writeJSON(w, 200, c)
-	case http.MethodDelete:
-		s.components.Delete(cid)
-		writeJSON(w, 200, map[string]any{"deleted": cid})
 	}
+	return ""
 }
 
 func (s *Server) handleComponentVulns(w http.ResponseWriter, r *http.Request) {
 	cid := pathValue(r, "cid")
-	var c map[string]any
-	if !s.components.Get(cid, &c) {
-		writeJSON(w, 404, map[string]any{"error": "不存在"})
-		return
-	}
 	if r.Method == http.MethodPost {
 		var d struct {
 			VulnID string `json:"vuln_id"`
 		}
 		_ = readJSON(r, &d)
-		c["vuln_ids"] = dedupAny(append(anySlice(c["vuln_ids"]), d.VulnID))
-		s.components.Put(cid, c)
+		if _, err := s.cols.components.Mutate(cid, func(c records.Record) error {
+			c["vuln_ids"] = dedupAny(append(anySlice(c["vuln_ids"]), d.VulnID))
+			return nil
+		}); err != nil {
+			writeRecordError(w, err)
+			return
+		}
+	}
+	c, err := s.cols.components.Get(cid)
+	if err != nil {
+		writeRecordError(w, err)
+		return
 	}
 	writeJSON(w, 200, c["vuln_ids"])
 }
 
 // ── 工具函数 ───────────────────────────────────────────────────────
-func jsonUnmarshal(raw []byte, out any) error {
-	return json.Unmarshal(raw, out)
-}
-
 func anySlice(v any) []any {
 	if s, ok := v.([]any); ok {
 		return s
@@ -407,13 +353,4 @@ func atoiDefault(s string, def int) int {
 		return def
 	}
 	return v
-}
-
-func containsStr(list []string, x string) bool {
-	for _, s := range list {
-		if s == x {
-			return true
-		}
-	}
-	return false
 }
