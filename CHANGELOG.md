@@ -19,6 +19,15 @@
 
 ## 迭代记录
 
+### v4.5.1（2026-12-08）· 完整迭代 ✅（发布自查与推送）
+
+- 变更范围：版本标记 + 文档
+- 内容：
+  1. **交付前自测（全绿留证）**：`go vet` 0 告警；全量单测 PASS（agentloop/governance/httpapi/mcpclient/methodology/scanner）；前端 JS 语法检查通过；Python py_compile 通过；后端冒烟（健康/登录/agent mock 循环 3 轮 2 次工具调用/方法论 13+3 智能体/伪造 `X-Approval-Exec` 头仍被门控拒绝）
+  2. **版本标记推进**：health 4.5.1（Go/Python）、前端 logo/关于、README、demo、部署手册迭代记录
+  3. **push 准备**：主分支与 v4.3.1/v4.4.0/v4.4.1/v4.5.0/v4.5.1 五个 tag 待推送
+- 说明：Desktop autotest1207 树（另一条 M 系列实现）状态审查已完成（见 D:\逆向分析报告\LinkSec-autotest1207-状态审查.md）；该树无 remote 且 index.lock 被占用，不在本次推送范围。
+
 ### v4.5.0（2026-12-07）· 完整迭代 🚀（M1 系列落地：治理门控重做 + agent 真循环 + 接缝地基）
 
 - 变更范围：后端（Go）+ 文档
