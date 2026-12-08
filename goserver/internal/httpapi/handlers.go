@@ -16,7 +16,7 @@ import (
 // ── 健康检查 / 认证 ─────────────────────────────────────────────────
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
-		"status": "online", "version": "4.3.0",
+		"status": "online", "version": "4.5.2",
 		"platform": "LinkSec·AutoTest AI (Go)", "timestamp": time.Now().Format("2006-01-02T15:04:05"),
 	})
 }

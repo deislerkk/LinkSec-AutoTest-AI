@@ -21,7 +21,7 @@ export function Topbar() {
   const { health, online } = useShellData();
   const { settings } = useSettings();
   const navigate = useNavigate();
-  const version = health?.version ?? "4.3.0";
+  const version = health?.version ?? "4.5.2";
 
   const handleAction = async (key: string) => {
     if (key === "password") {

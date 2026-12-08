@@ -1,7 +1,7 @@
 # LinkSec·AutoTest AI
 ## 自动化渗透测试平台 — Kali Linux 部署指南
 
-> **当前版本**：`v4.3.0`（Go 单一后端 + API 契约夹具，MCP 客户端能力） · `v4.3.0`（界面标记） — 见 CHANGELOG
+> **当前版本**：`v4.5.2`（Go 单一后端 + API 契约夹具，治理深模块 + 记录集合 + 诚实用量） · `v4.5.2`（界面标记） — 见 CHANGELOG
 >
 > **部署**：Go 单二进制（推荐）或 Docker；Ubuntu 测试版前端 18080 / 后端 127.0.0.1:15000。
 >
@@ -280,4 +280,4 @@ systemctl status linksec-test
 
 ---
 
-*LinkSec·AutoTest AI v4.3.0 — 仅供合法授权渗透测试使用*
+*LinkSec·AutoTest AI v4.5.2 — 仅供合法授权渗透测试使用*

@@ -102,7 +102,7 @@ export function LoginPage() {
             </ul>
 
             <p className="text-xs text-muted">
-              版本 v{health?.version ?? "4.3.0"} · 仅限已获授权的安全测试 · 全中文界面
+              版本 v{health?.version ?? "4.5.2"} · 仅限已获授权的安全测试 · 全中文界面
             </p>
           </section>
 
@@ -152,7 +152,7 @@ export function LoginPage() {
                     {healthLoading
                       ? "正在自检平台环境…"
                       : health
-                        ? `平台在线 · v${health.version ?? "4.3.0"}`
+                        ? `平台在线 · v${health.version ?? "4.5.2"}`
                         : "后端离线，仍可尝试登录（登录后将重试）"}
                   </span>
                 </span>
